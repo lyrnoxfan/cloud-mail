@@ -1,11 +1,12 @@
 <template>
-  <div class="email-container">
+  <div class="email-container" :class="{ 'select-mode': selectMode }">
     <div class="folder-switch" v-if="showFolderSwitch">
       <el-segmented v-model="folderTab" :options="folderOptions" @change="switchFolder" />
     </div>
     <slot name="filters" />
     <div class="header-actions">
       <el-checkbox
+          class="select-all-checkbox"
           :aria-label="t('mailSelectAll', {max: MAX_SELECT_COUNT})"
           v-model="checkAll"
           :indeterminate="isIndeterminate"
@@ -13,6 +14,9 @@
           @change="handleCheckAllChange"
       >
       </el-checkbox>
+      <button v-if="emailList.length" type="button" class="select-mode-btn" :aria-pressed="selectMode" @click="toggleSelectMode">
+        {{ selectMode ? t('cancel') : t('mailSelect') }}
+      </button>
       <div class="header-left" :style="'padding-left:' + actionLeft">
 
         <slot name="first"></slot>
@@ -56,7 +60,7 @@
                  :aria-busy="openingId === item.emailId"
                  @contextmenu="handleContextmenu($event, item)"
             >
-              <div class="row-tools">
+              <div class="row-tools" v-if="!isMobile || selectMode">
                 <el-checkbox :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
                               v-model="item.checked"
                               :aria-label="item.subject || t('noSubject')"
@@ -323,6 +327,7 @@ const latestEmail = ref(null)
 const scrollbarRef = ref(null)
 let pageRequest, detailRequest
 const isMobile = useMediaQuery('(max-width: 1366px)')
+const selectMode = ref(false)
 const skeletonRows = computed(() => Math.min(20, emailList.length || 20))
 const canDelete = computed(() => props.type === 'draft' || hasPerm(props.type === 'all-email' ? 'all-email:delete' : 'email:delete'))
 const readableIds = computed(() => props.emailRead ? emailList.filter(row => row.checked && row.type === 0 && row.unread === EmailUnreadEnum.UNREAD).map(row => row.emailId) : [])
@@ -401,7 +406,7 @@ const list = computed(() => {
   const expand = followLoading.value ? 'loading' : loadError.value ? 'retry' : noLoading.value ? 'noMoreData' : null
   return expand ? [...emailList, {expand}] : emailList
 })
-const itemHeight = computed(() => props.showUserInfo ? (isMobile.value ? 144 : 84) : (isMobile.value ? 92 : 56))
+const itemHeight = computed(() => props.showUserInfo ? (isMobile.value ? 144 : 84) : (isMobile.value ? 88 : 56))
 const rowHeight = computed(() => `${itemHeight.value}px`)
 watch([() => emailList.length, scrollbarRef], updateHasScrollbar)
 watch(itemHeight, (height, previous) => {
@@ -636,6 +641,15 @@ function handleCheckAllChange(val) {
   isIndeterminate.value = false;
 }
 
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    emailList.forEach(row => { row.checked = false })
+    checkAll.value = false
+    isIndeterminate.value = false
+  }
+}
+
 function updateCheckStatus() {
   const checkedCount = emailList.filter(item => item.checked).length;
   checkedEmailCount.value = checkedCount;
@@ -739,6 +753,7 @@ function refresh() {
 }
 
 function refreshList() {
+  selectMode.value = false
   emailList.forEach(row => { row.checked = false })
   return getEmailList(true)
 }
@@ -754,7 +769,7 @@ function refreshList() {
   color: var(--text-1);
   overflow: hidden;
   height: 100%;
-  background: var(--bg);
+  background: var(--card);
   @media (min-width: 768px) {
     margin: 16px;
     height: calc(100% - 32px);
@@ -770,14 +785,18 @@ function refreshList() {
   @media (max-width: 767px) {
     display: flex;
     justify-content: center;
-    padding: 10px 16px 4px;
-    background: var(--bg);
+    padding: 12px 16px 4px;
+    background: var(--card);
   }
   :deep(.el-segmented) {
     width: 100%;
     max-width: 400px;
-    --el-segmented-item-selected-bg-color: var(--accent-ink);
-    --el-segmented-item-selected-color: var(--card);
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--el-fill-color-light);
+    --el-segmented-item-selected-bg-color: var(--card);
+    --el-segmented-item-selected-color: var(--text-1);
+    --el-segmented-item-hover-color: var(--text-1);
   }
 }
 
@@ -1104,18 +1123,35 @@ function refreshList() {
   flex: none;
 }
 
+.select-all-checkbox {
+  margin-left: 4px;
+}
+.select-mode-btn {
+  display: none;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--separator);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+  flex: none;
+  &:hover, &[aria-pressed=true] {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    background: var(--accent-soft);
+  }
+}
 @media (max-width: 1366px) {
-  :deep(.email-row) { padding: 8px 8px 8px 6px; }
-  :deep(.title) { padding-right: 10px !important; }
-  :deep(.row-tools) {
-    justify-content: center;
-    width: 34px;
-  }
+  .select-all-checkbox { display: none; }
+  .select-mode-btn { display: inline-flex; align-items: center; justify-content: center; }
+  :deep(.email-row) { padding: 9px 16px; }
+  :deep(.title) { padding-right: 4px !important; }
+  .email-container.select-mode :deep(.email-row) { padding-left: 6px; }
+  :deep(.row-tools) { width: 34px; }
   :deep(.row-tools .checkbox),
-  :deep(.row-tools .all-email-checkbox) {
-    padding: 0;
-    margin-right: 0;
-  }
+  :deep(.row-tools .all-email-checkbox) { padding: 0; margin-right: 0; }
 }
 
 .reset, :deep(.mail-tool) {

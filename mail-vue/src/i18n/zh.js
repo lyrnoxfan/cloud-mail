@@ -20,6 +20,7 @@ const zh = {
     mailNoMatch: '没有符合条件的邮件',
     mailRefresh: '刷新列表',
     mailRetry: '重新加载',
+    mailSelect: '选择',
     mailLoadError: '邮件加载失败',
     mailOldest: '最早的邮件在前',
     mailNewest: '最新的邮件在前',

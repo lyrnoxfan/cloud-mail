@@ -20,6 +20,7 @@ const en = {
     mailNoMatch: 'No matching messages',
     mailRefresh: 'Refresh messages',
     mailRetry: 'Try again',
+    mailSelect: 'Select',
     mailLoadError: 'Could not load mail',
     mailOldest: 'Oldest first',
     mailNewest: 'Newest first',

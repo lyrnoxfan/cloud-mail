@@ -30,7 +30,14 @@ export default {
 			 }
 		 }
 
-		return env.assets.fetch(req);
+		const assetRes = await env.assets.fetch(req);
+		if ((assetRes.headers.get('content-type') || '').includes('text/html')) {
+			// Avoid edge/browser caching stale index.html that points to old chunk hashes.
+			const out = new Response(assetRes.body, assetRes);
+			out.headers.set('Cache-Control', 'no-cache, must-revalidate');
+			return out;
+		}
+		return assetRes;
 	},
 	email: email,
 	async scheduled(c, env, ctx) {

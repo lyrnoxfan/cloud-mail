@@ -25,6 +25,7 @@ html, body {
 :root {
     --bg: #faf8f3;                 /* 纸色 */
     --card: #fffdf9;               /* 卡片：暖白 */
+    --letter-bg: #ffffff;          /* 邮件正文信纸底 */
     --card-2: #fffdf9;
     --text-1: #26262e;             /* 墨色 */
     --text-2: #736c60;
@@ -94,6 +95,7 @@ html, body {
 html.dark {
     --bg: #16161d;
     --card: #1e1e26;
+    --letter-bg: #1e1e26;
     --card-2: #23232c;
     --text-1: #ece7da;
     --text-2: #b6b0a3;

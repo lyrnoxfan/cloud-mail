@@ -24,7 +24,7 @@
           <div class="avatar-text">
             <div>{{ formatName(userStore.user.email) }}</div>
           </div>
-          <Icon class="setting-icon" icon="mingcute:down-small-fill" width="24" height="24"/>
+          <Icon class="setting-icon" icon="mingcute:down-small-fill" width="16" height="16"/>
         </div>
         <template #dropdown>
           <div class="user-details">
@@ -409,10 +409,10 @@ function formatName(email) {
 }
 
 .breadcrumb-item {
-  font-family: var(--serif);
+  font-family: inherit;
   font-weight: 600;
-  font-size: 18px;
-  letter-spacing: .14em;
+  font-size: 19px;
+  letter-spacing: .02em;
   color: var(--text-1);
   overflow: hidden;
   white-space: nowrap;
@@ -473,10 +473,8 @@ function formatName(email) {
     }
 
     .setting-icon {
-      position: relative;
-      top: 0;
-      margin-right: 10px;
-      bottom: 10px;
+      margin-left: 4px;
+      color: var(--text-2);
     }
   }
 

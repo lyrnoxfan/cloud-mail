@@ -17,7 +17,7 @@
         <Main />
       </el-main>
       <!-- 移动端底部 Tab -->
-      <nav class="tabbar" v-if="isMobileTab">
+      <nav class="tabbar" v-if="isMobileTab && route.name !== 'content'">
         <div class="tab" :class="{active: tabActive('email')}" @click="goTab('email')">
           <Icon icon="hugeicons:mailbox-01" width="24" height="24" />
           <span>{{ $t('inbox') }}</span>

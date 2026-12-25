@@ -107,6 +107,15 @@ import {Icon} from "@iconify/vue";
   display: none;
 }
 
+.row-tools {
+  display: flex;
+  align-items: center;
+  flex: none;
+  @media (max-width: 1366px) {
+    display: none;
+  }
+}
+
 :deep(.el-skeleton__item) {
   position: relative;
   top: 2px;

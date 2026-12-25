@@ -5,7 +5,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 
 const props = defineProps({
   html: {
@@ -59,10 +59,10 @@ function updateContent() {
       }
 
       .shadow-content {
-        background: #FFFFFF;
-        width: fit-content;
+        background: transparent;
+        width: 100%;
+        box-sizing: border-box;
         height: fit-content;
-        min-width: 100%;
         ${bodyStyle ? bodyStyle : ''} /* 注入 body 的 style */
       }
 
@@ -76,6 +76,9 @@ function updateContent() {
       ${cleanedHtml}
     </div>
   `;
+  shadowRoot.querySelectorAll('img').forEach(img => {
+    img.addEventListener('load', autoScale, { once: true });
+  });
 }
 
 function autoScale() {
@@ -86,26 +89,37 @@ function autoScale() {
 
   if (!shadowContent) return
 
-  const parentWidth = parent.offsetWidth
+  const hostElement = shadowRoot.host
+  // Measure natural width without zoom, and never upscale narrow/plain messages.
+  hostElement.style.zoom = '1'
+  const parentWidth = parent.clientWidth
   const childWidth = shadowContent.scrollWidth
 
-  if (childWidth === 0) return
+  if (parentWidth === 0 || childWidth === 0) return
 
-  const scale = parentWidth / childWidth
+  const scale = childWidth > parentWidth ? Math.max(0.3, parentWidth / childWidth) : 1
 
-  const hostElement = shadowRoot.host
   hostElement.style.zoom = scale
+}
+
+function onResize() {
+  autoScale()
 }
 
 onMounted(() => {
   shadowRoot = container.value.attachShadow({ mode: 'open' })
   updateContent()
-  autoScale()
+  nextTick(autoScale)
+  window.addEventListener('resize', onResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
 })
 
 watch(() => props.html, () => {
   updateContent()
-  autoScale()
+  nextTick(autoScale)
 })
 </script>
 
