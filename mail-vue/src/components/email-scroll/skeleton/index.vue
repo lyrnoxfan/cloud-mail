@@ -1,19 +1,16 @@
 <template>
   <div v-for="item in rows" style="background: var(--el-bg-color)">
     <div :class="'email-row ' + type ">
-      <el-checkbox disabled :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
-      ></el-checkbox>
-      <div class="pc-star" v-if="showStar">
-        <Icon style="color: var(--el-border-color)" icon="solar:star-line-duotone" width="18" height="18"/>
+      <div class="row-tools">
+        <el-checkbox disabled :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
+        ></el-checkbox>
       </div>
-      <div v-if="!showStar"></div>
       <div class="title" :class="accountShow ? 'title-column' : 'title-column'">
 
         <div class="email-sender">
           <div class="email-status" v-if="showStatus">
 
           </div>
-          <div v-else></div>
           <span class="name">
              <span>
                <el-skeleton animated>
@@ -110,29 +107,9 @@ import {Icon} from "@iconify/vue";
   display: none;
 }
 
-.pc-star {
-  display: flex;
-  width: 40px;
-}
-
 :deep(.el-skeleton__item) {
   position: relative;
   top: 2px;
-}
-
-@media (max-width: 1366px) {
-  .pc-star {
-    display: none;
-  }
-  .phone-star {
-    display: block;
-    align-self: end;
-    padding-right: 16px;
-    padding-top: 8px;
-  }
-  .star-pd {
-    padding-top: 6px !important;
-  }
 }
 
 </style>

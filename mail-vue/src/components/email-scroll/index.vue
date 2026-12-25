@@ -56,15 +56,13 @@
                  :aria-busy="openingId === item.emailId"
                  @contextmenu="handleContextmenu($event, item)"
             >
-              <el-checkbox :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
-                            v-model="item.checked"
-                            :aria-label="item.subject || t('noSubject')"
-                           :disabled="!item.checked && isSelectMax"
-                           @click.stop></el-checkbox>
-              <button @click.stop="starChange(item)" class="pc-star" v-if="showStar" :aria-label="t('star')" :aria-pressed="!!item.isStar">
-                <Icon v-if="item.isStar" icon="fluent-color:star-16" width="20" height="20"/>
-                <Icon v-else icon="solar:star-line-duotone" width="18" height="18"/>
-              </button>
+              <div class="row-tools">
+                <el-checkbox :class=" props.type === 'all-email' ? 'all-email-checkbox' : 'checkbox'"
+                              v-model="item.checked"
+                              :aria-label="item.subject || t('noSubject')"
+                             :disabled="!item.checked && isSelectMax"
+                             @click.stop></el-checkbox>
+              </div>
               <div class="title title-column">
 
                 <div class="email-sender" :style=" (showStatus ? 'gap: 10px;' : '') + ((item.unread === EmailUnreadEnum.UNREAD && showUnread)  ? 'font-weight: bold' : '')">
@@ -78,7 +76,6 @@
                       </el-tooltip>
                     </div>
                   </div>
-                  <div v-else></div>
                   <span class="name">
                     <span>
                       <div class="unread" v-if="isMobile && (item.unread === EmailUnreadEnum.UNREAD && showUnread) "/>
@@ -905,28 +902,22 @@ function refreshList() {
 
   .checkbox {
     display: flex;
-    padding-left: 15px;
-    padding-right: 12px;
+    padding-left: 12px;
+    padding-right: 8px;
     justify-content: center;
   }
 
   .all-email-checkbox {
     display: flex;
-    padding-left: 15px;
-    padding-right: 12px;
+    padding-left: 12px;
+    padding-right: 8px;
     justify-content: center;
-    @media (min-width: 1367px) {
-      justify-content: start;
-      height: 100%;
-      align-self: start;
-      padding-bottom: 30px;
-    }
   }
 
   .title-column {
     @media (max-width: 1366px) {
       grid-template-columns: 1fr !important;
-      gap: 4px !important;
+      gap: 3px !important;
     }
   }
 
@@ -949,6 +940,8 @@ function refreshList() {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
       align-items: center;
+      gap: 4px;
+      &:not(:has(.email-status)) { grid-template-columns: minmax(0, 1fr) auto; }
 
       .email-status {
         display: flex;
@@ -984,6 +977,8 @@ function refreshList() {
       .phone-time {
         font-weight: normal;
         font-size: 12px;
+        color: var(--text-2);
+        padding-left: 6px;
         @media (min-width: 1367px) {
           display: none;
         }
@@ -1057,7 +1052,8 @@ function refreshList() {
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
-        padding-left: 10px;
+        font-size: 13px;
+        padding-left: 8px;
         color: var(--email-scroll-content-color);
         @media (max-width: 1366px) {
           padding-left: 0;
@@ -1102,17 +1098,24 @@ function refreshList() {
   }
 }
 
-.pc-star {
-  background: transparent;
-  color: var(--text-2);
-  padding: 0;
-  border: 0;
-  cursor: pointer;
+:deep(.row-tools) {
   display: flex;
   align-items: center;
-  height: 36px;
-  width: 36px;
-  @media (max-width: 767px) { width: 30px; }
+  flex: none;
+}
+
+@media (max-width: 1366px) {
+  :deep(.email-row) { padding: 8px 8px 8px 6px; }
+  :deep(.title) { padding-right: 10px !important; }
+  :deep(.row-tools) {
+    justify-content: center;
+    width: 34px;
+  }
+  :deep(.row-tools .checkbox),
+  :deep(.row-tools .all-email-checkbox) {
+    padding: 0;
+    margin-right: 0;
+  }
 }
 
 .reset, :deep(.mail-tool) {
