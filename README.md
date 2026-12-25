@@ -1,152 +1,133 @@
-<div align="center">
-
-<img src="doc/demo/logo.png" width="84" alt="Cloud Mail Logo" />
-
 # Cloud Mail
 
-基于 Cloudflare Workers 的轻量、响应式多域名邮箱服务
+运行在 Cloudflare Workers 上的多域名邮箱服务。无需独立服务器，即可收发邮件、管理附件，并通过响应式网页在手机和电脑上使用。
 
-邮件收发 · 附件存储 · 搜索筛选 · 本地草稿 · RBAC 权限管理
+![桌面端收件箱](./doc/preview/desktop-inbox.png)
 
-**简体中文** · [English](./README-en.md)
+## 界面预览
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/lyrnoxfan/cloud-mail)](https://github.com/lyrnoxfan/cloud-mail/stargazers)
-[![GitHub Issues](https://img.shields.io/github/issues/lyrnoxfan/cloud-mail)](https://github.com/lyrnoxfan/cloud-mail/issues)
+| 手机浅色 | 手机深色 | 移动端阅读 |
+| --- | --- | --- |
+| ![手机浅色](./doc/preview/mobile-inbox.png) | ![手机深色](./doc/preview/mobile-dark.png) | ![移动端阅读](./doc/preview/mobile-detail.png) |
 
-</div>
-
-## 项目简介
-
-只需要一个域名，即可搭建属于自己的多账号邮箱服务，在 Cloudflare 上运行，无需购买和维护独立服务器。后端基于 Hono + Drizzle 运行在 Workers 上，邮件数据存入 D1，附件存入 R2 或 KV；前端为 Vue 3 响应式单页应用，直接通过 Workers Static Assets 分发。
-
-- 在线演示：[skymail.ink](https://skymail.ink)（上游演示站）
-- 上游文档：[doc.skymail.ink](https://doc.skymail.ink)
-
-| 桌面端 | 界面展示 |
+| 写信与草稿 | 深色桌面布局 |
 | --- | --- |
-| ![](./doc/demo/demo1.png) | ![](./doc/demo/demo2.png) |
-| ![](./doc/demo/demo3.png) | ![](./doc/demo/demo4.png) |
+| ![写信窗口](./doc/preview/compose.png) | 浅色 / 深色主题一键切换，富文本编辑、附件收发与草稿恢复均开箱可用 |
 
-## 功能特性
+## 功能一览
 
-### 邮件与账户
-- **📧 邮件收发**：支持集成 Resend 发送邮件，也支持 Cloudflare Email Workers 原生发信；支持群发、内嵌图片和附件发送、发送状态追踪。
-- **📥 多域名多邮箱**：一个实例可绑定多个邮件域名，为不同用户分配独立邮箱地址，支持统一收件（`allReceive`）与多账号切换。
-- **🔍 搜索与筛选**：收件箱、发件箱支持按主题、发件人姓名、邮箱地址搜索，可叠加「未读」「有附件」筛选和时间正逆序排列。
-- **⚡ 列表按需加载**：列表默认只拉取轻量摘要（不携带正文和附件详情），点击邮件时再按 `exactId` 拉取完整内容；滚动自动分页，新邮件自动轮询增量追加。
-- **📦 附件支持**：支持收发附件，附件存入 Cloudflare R2（兼容 KV），支持图片预览与文件下载；单次发送普通附件上限 10 个并在服务端前置校验。
+### 邮件收发与管理
+- **多域名、多邮箱账号**：绑定多个域名后可创建多个独立邮箱，支持单账号收件与统一收件切换。
+- **邮件发送**：支持 Resend API 发送、Cloudflare Email Workers 发信及自建 SMTP 中继；支持群发、内嵌图片和附件发送。
+- **附件存储**：附件保存在 Cloudflare R2 或 KV，支持在线预览图片、下载文件；单次发送普通附件上限 10 个。
+- **星标与已读同步**：列表、星标页、详情页之间实时同步已读和星标状态，支持批量标记已读、批量删除。
 
-### 写信与草稿体验
-- **⌨️ 快捷保存草稿**：支持 `Ctrl + S` / `⌘ + S`（在富文本编辑器内同样生效），草稿箱可一键恢复编辑。
-- **🏷️ 收件人智能处理**：粘贴或输入多个邮箱后，即使未按回车、直接点击发送或保存，也会自动拆分识别为收件人标签。
-- **💾 本地事务存储**：草稿正文与附件通过 IndexedDB（Dexie）在同一事务中读写，写入失败自动回滚，不会留下残缺草稿。
-- **🛟 失败可恢复**：发送失败（如接口报错或限流）时保留写信窗口与全部内容方便重试；遇到登录失效（401）会先自动暂存草稿再跳转登录页。
+### 搜索、筛选与加载性能
+- **组合搜索筛选**：按主题、姓名或邮箱地址搜索，可与「未读」「有附件」筛选和正逆序排列叠加使用。
+- **摘要按需加载**：列表仅请求轻量摘要，点击邮件后再按 `exactId` 拉取正文与附件详情；快速切换邮件或离开时自动取消未完成请求。
+- **滚动分页与增量刷新**：滑近底部自动加载下一页；开启自动刷新时增量拉取新邮件，页面隐藏或启用筛选时自动暂停轮询。
 
-### 移动端与界面
-- **📱 响应式布局**：自动适配桌面宽屏、平板和手机；移动端提供收件箱 / 已发送 / 草稿箱分段切换与底部快捷导航。
-- **✨ 简洁列表与多选**：移动端列表默认隐藏勾选框和星标图标，保持清爽的三行摘要排版；点击「选择」进入批量模式后可全选、批量标为已读或批量删除。
-- **📄 信纸阅读视图**：详情页使用无衬线标题、头像信息卡和白色信纸卡片展示正文，窄正文保持正常字号、超宽表格自动等比缩放；阅读邮件时自动隐藏底部导航避免遮挡。
-- **🌗 主题与个性化**：支持浅色 / 深色模式切换，可自定义网站标题、登录背景、页面透明度等。
+### 写信与本地草稿
+- **快捷保存**：按 `Ctrl + S` / `⌘ + S`（富文本内同样生效）或点击「保存草稿」，草稿箱一键恢复。
+- **收件人自动成标签**：粘贴多个地址或直接失焦时自动拆分识别，不必逐个按回车。
+- **本地事务保护**：草稿与附件通过 IndexedDB（Dexie）事务一起读写，写入异常自动回滚，不留半截数据。
+- **发送失败不丢稿**：接口报错或限流时保留当前窗口和内容方便重试；遇到 401 登录过期会先自动保存草稿再跳登录。
 
-### 管理、安全与扩展
-- **🛡️ RBAC 权限控制**：管理员可管理用户、角色、邮箱账号与全站邮件，基于权限键（如 `email:send`、`all-email:delete`）控制功能与配额。
-- **🔔 消息推送**：收到新邮件后可转发到 Telegram Bot 或其他服务商邮箱。
-- **🔢 验证码识别**：支持使用 Workers AI 自动识别邮件中的数字验证码（可在列表中一键复制）。
-- **🤖 人机验证**：集成 Cloudflare Turnstile，防止机器人批量注册。
-- **📡 开放 API**：支持通过 API 批量创建用户、多条件查询邮件。
-- **📈 数据可视化**：内置 ECharts 统计面板，展示系统数据、用户与邮件增长趋势。
+### 移动端与阅读体验
+- **清爽三行列表**：手机端默认不显示勾选框和星标图标，文字左对齐；需要批量操作时点「选择」进入多选模式。
+- **分段与底部导航**：收件箱 / 已发送 / 草稿箱分段切换，底部提供快捷导航与写信入口；图标按钮在窄屏下靠右整齐排列。
+- **信纸阅读视图**：详情页使用头像信息卡和白色信纸卡片承载正文；短正文保持正常字号不被放大，超宽表格自动等比缩放，阅读时隐藏底部导航避免遮挡内容。
+- **深色模式**：全局浅色 / 深色主题切换，正文蒙层自动抑制白底邮件在暗色下的刺眼感。
+
+### 后台管理与安全
+- **RBAC 权限控制**：基于权限键控制用户发信、删除邮件、查询全站邮件等能力，支持角色管理与配额限制。
+- **邮件转发与推送**：新邮件可自动转发到 Telegram Bot 或其他邮箱。
+- **验证码识别**：调用 Workers AI 识别邮件中的数字验证码并支持一键复制。
+- **开放 API**：支持 API 批量创建用户和多条件查询邮件；内置 ECharts 数据统计面板。
+- **Cloudflare Turnstile**：注册与登录环节支持人机验证。
 
 ## 技术栈
 
-| 层级 | 技术选型 |
+| 部分 | 技术 |
 | --- | --- |
-| 运行平台 | Cloudflare Workers、Workers Static Assets、Cron Triggers |
-| 数据与存储 | Cloudflare D1（SQLite）、Cloudflare KV、Cloudflare R2（兼容 S3） |
-| 后端框架 | Hono 4、Drizzle ORM、postal-mime、Resend SDK、i18next |
-| 前端框架 | Vue 3.5、Vite 7、Vue Router 4、Pinia 3 |
-| UI 与组件 | Element Plus 2.13、Iconify、TinyMCE 富文本编辑器 |
-| 本地存储与工具 | Dexie（IndexedDB）、Axios、VueUse、Day.js |
-| 工程与测试 | pnpm 11、Node.js 内置测试运行器（`node --test`）、内存 SQLite 测试 |
+| 后端运行环境 | Cloudflare Workers、Workers Static Assets、Cron Triggers |
+| 存储 | Cloudflare D1（数据库）、KV（缓存/附件）、R2（对象存储） |
+| 后端框架与库 | Hono、Drizzle ORM、postal-mime、Resend、i18next |
+| 前端框架 | Vue 3、Vite 7、Vue Router、Pinia、Element Plus |
+| 编辑器与工具 | TinyMCE、Dexie、Axios、VueUse、Day.js |
+| 测试 | Node.js `node --test`、Node 内存 SQLite |
 
 ## 目录结构
 
 ```text
 cloud-mail/
-├── mail-worker/                     # Cloudflare Worker 后端
+├── mail-worker/                  # 后端（Cloudflare Worker）
 │   ├── src/
-│   │   ├── api/                     # HTTP 路由与接口层
-│   │   ├── service/                 # 业务逻辑层（邮件查询、发送、用户等）
-│   │   ├── dao/                     # 数据访问层
-│   │   ├── entity/                  # Drizzle 数据表实体定义
-│   │   ├── security/                # JWT 认证与 RBAC 权限校验
-│   │   ├── email/                   # 入站邮件接收与解析
-│   │   ├── init/                    # 数据库表结构初始化与增量升级
-│   │   ├── i18n/                    # 服务端多语言文案
-│   │   └── index.js                 # Worker 入口（fetch / email / scheduled）
-│   ├── test/                        # 后端本地离线单元测试
-│   ├── wrangler.toml                # 默认部署配置
-│   ├── wrangler-dev.toml            # 本地 wrangler dev 配置
-│   ├── wrangler-action.toml         # GitHub Actions 部署模板配置
-│   └── package.json
+│   │   ├── api/                  # 接口路由
+│   │   ├── service/              # 业务逻辑（邮件、用户、附件、设置等）
+│   │   ├── entity/               # Drizzle 表实体
+│   │   ├── dao/                  # 数据访问
+│   │   ├── security/             # 认证与权限校验
+│   │   ├── email/                # 入站邮件处理
+│   │   ├── init/                 # 建表与版本增量升级
+│   │   └── index.js              # Worker 入口（fetch / email / scheduled）
+│   ├── test/                     # 后端离线单元测试
+│   ├── wrangler.toml             # 默认部署配置
+│   ├── wrangler-action.toml      # GitHub Actions 部署模板
+│   └── wrangler-dev.toml         # 本地开发配置
 │
-├── mail-vue/                        # Vue 3 前端应用
+├── mail-vue/                     # 前端（Vue 3）
 │   ├── src/
-│   │   ├── components/              # 公共组件（含 mailbox 邮箱列表组件、email-scroll、tiny-editor 等）
-│   │   ├── layout/                  # 整体布局、顶栏、侧边栏与写信弹窗
-│   │   ├── views/                   # 页面视图（收件箱、详情、星标、设置、后台管理等）
-│   │   ├── request/                 # API 请求封装
-│   │   ├── store/                   # Pinia 状态管理
-│   │   ├── utils/                   # 工具函数（含 compose.js 草稿与发送逻辑）
-│   │   ├── router/                  # 前端路由
-│   │   ├── axios/                   # Axios 拦截器配置
-│   │   └── main.js                  # 前端入口
-│   ├── test/                        # 前端本地离线单元测试
-│   ├── vite.config.js               # Vite 与 PWA 构建配置
-│   ├── .env.release                 # 发布构建环境配置（输出至 mail-worker/dist）
-│   └── package.json
+│   │   ├── components/           # 邮箱列表、编辑器、骨架屏等公共组件
+│   │   ├── layout/               # 主框架、顶栏、写信弹窗
+│   │   ├── views/                # 收件箱、详情、星标、设置等页面
+│   │   ├── request/              # API 请求封装
+│   │   ├── store/                # Pinia 状态管理
+│   │   ├── utils/                # 草稿与发送辅助函数等工具
+│   │   └── main.js               # 前端入口
+│   ├── test/                     # 前端离线单元测试
+│   ├── vite.config.js            # Vite / PWA 配置
+│   └── .env.release              # 发布构建配置（输出至 mail-worker/dist）
 │
 └── .github/workflows/
-    └── deploy-cloudflare.yml        # 推送到 main 自动构建并部署到 Cloudflare
+    └── deploy-cloudflare.yml     # 自动构建、部署与数据库初始化工作流
 ```
 
-## 部署到 Cloudflare
+## 部署
 
-支持两种方式：**GitHub Actions 自动部署（推荐）** 或 **本地 Wrangler CLI 手动部署**。首次部署后需要调用一次数据库初始化接口建表。
+推荐通过 **GitHub Actions** 自动部署，也可以使用 **Wrangler CLI** 在本地部署。
 
-### 方式一：GitHub Actions 自动部署（推荐）
+### 方式一：GitHub Actions（推荐）
 
-仓库已内置 `.github/workflows/deploy-cloudflare.yml`。推送到 `main` 分支且改动涉及 `mail-vue/**` 或 `mail-worker/**` 时，会自动完成前端构建、Worker 部署和数据库初始化升级。
+1. 将本仓库推送到你的 GitHub 账号。
+2. 打开仓库 **Settings → Secrets and variables → Actions**，配置以下参数：
 
-1. Fork 或克隆本仓库到你的 GitHub 账号。
-2. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中配置以下参数（Secrets 和 Variables 均可，优先读取 Secrets）：
-
-| 名称 | 类型建议 | 必填 | 说明 |
+| 参数名 | 建议位置 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | Secret | 是 | Cloudflare API Token（需包含 Workers Scripts、D1、KV、Workers R2 Storage 等编辑权限） |
+| `CLOUDFLARE_API_TOKEN` | Secret | 是 | Cloudflare API Token，需具备 Workers Scripts、D1、KV 等编辑权限 |
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | 是 | Cloudflare 账户 ID |
-| `DOMAIN` | Secret | 是 | 邮箱域名 JSON 数组，例如 `["mail.example.com","example.com"]` |
+| `DOMAIN` | Secret | 是 | 邮件域名 JSON 数组，如 `["example.com","mail.example.com"]` |
 | `ADMIN` | Secret | 是 | 管理员邮箱地址 |
-| `JWT_SECRET` | Secret | 是 | JWT 签名密钥（随机字符串，**不要包含** `?` `%` `#` `/` `\` 字符） |
-| `INIT_SECRET` | Secret | 是 | 数据库初始化口令（随机字符串，规则同上，与 JWT_SECRET 分开） |
-| `CUSTOM_DOMAIN` | Variable | 建议 | 站点访问域名（如 `mail.example.com`），作为 Worker Custom Domain 绑定；不填则使用 workers.dev |
-| `D1_DATABASE_ID` | Secret | 可选 | 已有 D1 数据库 ID；留空则自动查找或创建同名 D1 |
-| `KV_NAMESPACE_ID` | Secret | 可选 | 已有 KV 命名空间 ID；留空则自动查找或创建 |
-| `R2_BUCKET_NAME` | Variable | 可选 | 附件存储的 R2 桶名称；不配置则走 KV 存储 |
-| `SELF_SMTP_URL` / `SELF_SMTP_SECRET` | Secret | 可选 | 自建 SMTP 中继接口地址与密钥（Workflow 中当前有非空校验，不启用时也请填入占位字符串） |
-| `AI_MODEL` | Variable | 可选 | Workers AI 模型名，默认 `@cf/meta/llama-3.1-8b-instruct-fast` |
+| `JWT_SECRET` | Secret | 是 | JWT 签名密钥（不含 `?` `%` `#` `/` `\`） |
+| `INIT_SECRET` | Secret | 是 | 数据库初始化口令（不含上述特殊字符，且不要与 JWT_SECRET 相同） |
+| `CUSTOM_DOMAIN` | Variable | 建议 | 站点域名（如 `mail.example.com`），留空则使用默认 workers.dev |
+| `D1_DATABASE_ID` | Secret | 可选 | 已有 D1 数据库 ID；不填则自动查找或创建同名数据库 |
+| `KV_NAMESPACE_ID` | Secret | 可选 | 已有 KV 命名空间 ID；不填则自动查找或创建 |
+| `R2_BUCKET_NAME` | Variable | 可选 | R2 存储桶名称；不填则附件走 KV 存储 |
+| `SELF_SMTP_URL` / `SELF_SMTP_SECRET` | Secret | 条件 | 使用自建 SMTP 时填写地址与密钥；不使用时工作流要求填入非空占位值 |
+| `AI_MODEL` | Variable | 可选 | Workers AI 模型，默认 `@cf/meta/llama-3.1-8b-instruct-fast` |
 
-3. 将代码推送到 `main` 分支，在 **Actions** 页面查看部署进度。
-4. 工作流会自动调用 `https://<你的域名>/api/init/<INIT_SECRET>` 初始化数据库并返回 `success`。该接口内置恒定时间口令校验，且表结构升级逻辑幂等，后续重复部署不会清空已有邮件数据。
+3. 推送代码到 `main` 分支（改动涉及 `mail-worker/**` 或 `mail-vue/**` 时自动触发），等待 Actions 完成构建与部署。
+4. 工作流会自动请求 `https://<你的域名>/api/init/<INIT_SECRET>` 初始化数据库。表结构升级逻辑幂等，后续重复部署不会清空邮件数据，返回 `success` 后即可登录使用。
 
-### 方式二：本地手动部署
+### 方式二：Wrangler CLI 本地部署
 
-1. 在 [Cloudflare Dashboard](https://dash.cloudflare.com/) 创建 D1 数据库和 KV 命名空间（如需附件存储可一并创建 R2 桶），记录对应的 ID 与名称。
+1. 在 Cloudflare 控制台创建 D1、KV（按需创建 R2 桶）。
 2. 编辑 `mail-worker/wrangler.toml`：
-   - 取消 `[[d1_databases]]`、`[[kv_namespaces]]`（以及需要的 `[[r2_buckets]]`）注释并填入真实资源信息；
-   - 在 `[vars]` 中配置 `domain`、`admin`、`jwt_secret`、`init_secret`、`ai_model` 等变量；
-   - 如需绑定自定义域名，添加 `[[routes]] pattern = "mail.example.com" custom_domain = true`。
-3. 登录 Wrangler 并执行部署（Wrangler 会自动调用前端 `pnpm run build` 将产物输出到 `mail-worker/dist`）：
+   - 填入 D1、KV 等绑定信息；
+   - 在 `[vars]` 中设置 `domain`、`admin`、`jwt_secret`、`init_secret` 等变量；
+   - 如需自定义域名，添加 `[[routes]] pattern = "mail.example.com" custom_domain = true`。
+3. 安装依赖并部署：
 
    ```bash
    cd mail-worker
@@ -156,71 +137,45 @@ cloud-mail/
    pnpm run deploy
    ```
 
-4. 浏览器访问 `https://<你的域名>/api/init/<init_secret>`，返回 `success` 即表示数据库初始化完成，随后即可访问站点注册管理员账号。
+4. 访问一次 `https://<你的域名>/api/init/<init_secret>`，看到 `success` 即初始化完成。
 
 ## 本地开发
 
-### 环境要求
-- **Node.js**：20.19+ 或 22.12+（推荐 Node 24，已在 Node 24.22 下完成测试与构建验证）
-- **pnpm**：11.x
-
-### 启动步骤
-
-1. 安装前后端依赖：
-
-   ```bash
-   pnpm --dir mail-worker install
-   pnpm --dir mail-vue install
-   ```
-
-2. 修改 `mail-worker/wrangler-dev.toml`，填入你本地或测试环境可用的 D1 `database_id` 和 KV `id`，以及 `[vars]` 中的 `domain`、`admin` 等配置。
-
-3. 启动后端开发服务（Wrangler 默认监听 `http://127.0.0.1:8787`）：
-
-   ```bash
-   pnpm --dir mail-worker dev
-   ```
-
-4. 前端开发服务器（Vite 默认端口 `3001`）通过 `mail-vue/.env.dev` 中的 `VITE_BASE_URL` 连接后端（默认 `http://127.0.0.1:8787/api`）：
-
-   ```bash
-   pnpm --dir mail-vue dev
-   ```
-
-5. 浏览器访问 `http://localhost:3001` 进行开发调试。如需本地测试 Worker 直接托管前端静态资源，可先在 `mail-vue` 下执行 `pnpm run build`，再启动 `wrangler dev`。
-
-## 测试
-
-单元测试全部为**本地离线测试**，不会连接或部署到任何 Cloudflare 资源：
+环境要求：**Node.js 20.19+（推荐 Node 24）**、**pnpm 11**。
 
 ```bash
-# 前端：草稿事务、附件回滚、收件人解析与保存快捷键测试
+# 1. 安装依赖
+pnpm --dir mail-worker install
+pnpm --dir mail-vue install
+
+# 2. 按本地资源修改 mail-worker/wrangler-dev.toml 中的 D1、KV ID 和变量
+
+# 3. 启动后端（默认 http://127.0.0.1:8787）
+pnpm --dir mail-worker dev
+
+# 4. 另开终端启动前端（默认 http://localhost:3001，接口地址见 mail-vue/.env.dev）
+pnpm --dir mail-vue dev
+```
+
+## 本地测试
+
+单元测试全部离线运行，不访问也不部署到 Cloudflare：
+
+```bash
+# 前端：草稿事务回滚、附件读取、收件人解析、快捷键等
 pnpm --dir mail-vue test
 
-# 后端：内存 SQLite 验证列表搜索筛选、exactId 权限隔离、摘要模式与批量已读
+# 后端：内存 SQLite 验证搜索筛选、权限隔离、摘要加载与批量已读
 pnpm --dir mail-worker test
 ```
 
-> [!IMPORTANT]
-> `mail-worker` 原先名为 `test` 的脚本实际会执行 **Wrangler 测试环境部署**，现已重命名为 **`deploy:test`**。请勿将 `pnpm --dir mail-worker run deploy:test` 当作本地单元测试运行；现在 `pnpm test` 只运行本地离线测试。
+> 注意：`mail-worker` 的测试环境**部署**脚本名为 `deploy:test`，会真实向 Cloudflare 发布版本，请勿把它当作本地测试命令执行。当前 `pnpm test` 仅运行本地单元测试。
 
-## 升级与缓存说明
+## 升级说明
 
-- **前后端需配套升级**：列表摘要模式（`full=0`）、详情精确查询（`exactId`）、关键词与未读/附件筛选（`q`、`unreadOnly`、`hasAttachment`）均依赖前后端接口同步更新，升级时请一起部署 `mail-worker` 与 `mail-vue`，避免单独回退其中一端。
-- **页面更新即时生效**：Worker 对 HTML 入口响应设置了 `Cache-Control: no-cache, must-revalidate`，避免边缘缓存或浏览器持有指向旧 JS 分包的入口页面。若本地浏览器长时间未刷新，普通下拉刷新即可获取最新版本。
-- **定时任务**：Worker 默认每小时执行一次 `0 * * * *` Cron 触发器，用于清理过期验证码记录、重置每日发件计数及自动清理过期邮件（需后台开启自动清理配置）。
+- **前后端同步部署**：搜索筛选、`exactId` 详情查询和摘要模式依赖前后端配套接口，升级时请同时更新前端与 Worker。
+- **HTML 防缓存**：Worker 已为 HTML 响应设置 `Cache-Control: no-cache, must-revalidate`，正常刷新即可加载最新页面与脚本。
 
-## 许可证与致谢
+## 许可证
 
-本项目基于开源项目 [cloud-mail](https://github.com/maillab/cloud-mail) 二次开发与优化，遵循 [MIT](./LICENSE) 许可证开源。
-
-- 上游项目：[maillab/cloud-mail](https://github.com/maillab/cloud-mail)
-- 上游社区交流：[Telegram](https://t.me/cloud_mail_tg)
-
-## 赞助
-
-如果这个项目对你有帮助，欢迎支持原作者：
-
-<a href="https://doc.skymail.ink/support.html">
-  <img width="170px" src="./doc/images/support.png" alt="支持作者">
-</a>
+本项目采用 [MIT](./LICENSE) 许可证。
