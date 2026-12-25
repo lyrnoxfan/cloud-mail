@@ -358,14 +358,11 @@ function formatName(email) {
 .header {
   text-align: right;
   font-size: 12px;
-  display: grid;
+  display: flex;
+  align-items: center;
+  width: 100%;
   height: 100%;
   gap: 10px;
-  grid-template-columns: auto auto 1fr;
-}
-
-.header.not-send {
-  grid-template-columns: auto 1fr;
 }
 
 .writer-box {
@@ -421,7 +418,9 @@ function formatName(email) {
 
 .toolbar {
   display: flex;
-  justify-content: end;
+  justify-content: flex-end;
+  align-items: center;
+  margin-left: auto;
   gap: 15px;
   @media (max-width: 767px) {
     gap: 10px;
