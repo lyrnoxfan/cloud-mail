@@ -5,15 +5,12 @@
                  :email-delete="allEmailDelete"
                  :email-read="allEmailRead"
                  :show-unread="true"
-                 :star-add="starAdd"
-                 :star-cancel="starCancel"
                  :show-star="false"
                  show-user-info
                  show-status
                  actionLeft="4px"
                  :show-account-icon="false"
                  :time-sort="params.timeSort"
-                 :item-height="65"
                  @jump="jumpContent"
                  @refresh-before="refreshBefore"
                  @right-search="rightSearch"
@@ -51,14 +48,14 @@
           <el-option key="3" :label="$t('received')" value="receive"/>
           <el-option key="2" :label="$t('sent')" value="send"/>
           <el-option key="4" :label="$t('selectDeleted')" value="delete"/>
-          <el-option key="4" :label="$t('noRecipientTitle')" value="noone"/>
+          <el-option key="5" :label="$t('noRecipientTitle')" value="noone"/>
         </el-select>
         <Icon class="icon" icon="iconoir:search" @click="search" width="20" height="20"/>
         <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-down-outline"
               v-if="params.timeSort === 0" width="28" height="28"/>
         <Icon class="icon" @click="changeTimeSort" icon="material-symbols-light:timer-arrow-up-outline" v-else
               width="28" height="28"/>
-        <Icon class="icon clear" icon="fluent:broom-sparkle-16-regular" width="22" height="22" @click="openBathDelete"/>
+        <Icon v-perm="'all-email:delete'" class="icon clear" icon="fluent:broom-sparkle-16-regular" width="22" height="22" @click="openBathDelete"/>
       </template>
     </emailScroll>
     <el-dialog v-model="showBathDelete" :title="$t('clearEmail')" width="335"
@@ -89,9 +86,8 @@
 </template>
 
 <script setup>
-import {starAdd, starCancel} from "@/request/star.js";
 import emailScroll from "@/components/email-scroll/index.vue"
-import {computed, defineOptions, reactive, ref, watch, onMounted} from "vue";
+import {computed, defineOptions, reactive, ref, watch, onMounted, onUnmounted} from "vue";
 import {useEmailStore} from "@/store/email.js";
 import {
   allEmailList,
@@ -104,18 +100,14 @@ import {Icon} from "@iconify/vue";
 import router from "@/router/index.js";
 import {useI18n} from 'vue-i18n';
 import {toUtc} from "@/utils/day.js";
-import {sleep} from "@/utils/time-utils.js";
-import {useSettingStore} from "@/store/setting.js";
-import { useRoute } from 'vue-router'
+import {useLatestMail} from '@/components/mailbox/useLatestMail.js'
 
 defineOptions({
   name: 'all-email'
 })
 
-const route = useRoute()
 const {t} = useI18n();
 const emailStore = useEmailStore();
-const settingStore = useSettingStore();
 const clearTime = ref('')
 const sysEmailScroll = ref({})
 const searchValue = ref('')
@@ -124,8 +116,10 @@ const showBathDelete = ref(false)
 const clearLoading = ref(false)
 
 onMounted(() => {
-  emailStore.allEmailScroll = sysEmailScroll;
-  latest();
+  emailStore.allEmailScroll = sysEmailScroll.value;
+})
+onUnmounted(() => {
+  emailStore.allEmailScroll = null;
 })
 
 const openSelect = () => {
@@ -285,83 +279,21 @@ function typeSelectChange() {
 }
 
 function jumpContent(email) {
-  emailStore.contentData.email = emailStore.toContentEmail(email)
+  emailStore.contentData.email = email
   emailStore.contentData.delType = 'physics'
   emailStore.contentData.showStar = false
   emailStore.contentData.showReply = false
-  emailStore.contentData.showUnread = true
+  emailStore.contentData.showUnread = email.type === 0
   router.push({name: 'content'})
 }
 
 
-function getEmailList(emailId, size) {
-  return emailStore.fetchList(full => allEmailList({emailId, size, full, ...params}))
+function getEmailList(emailId, size, signal, exactId) {
+  return allEmailList({...params, emailId, size, exactId, full: exactId ? 1 : 0}, signal)
 }
 
-async function latest() {
-
-  while (true) {
-
-    let autoRefresh = settingStore.settings.autoRefresh;
-
-    await sleep(autoRefresh > 1 ? autoRefresh * 1000 : 3000);
-
-    const latestId = sysEmailScroll.value.latestEmail?.emailId
-
-    if (autoRefresh < 2) {
-      continue
-    }
-
-    if (!latestId && latestId !== 0) {
-      continue
-    }
-
-    if (route.name !== 'all-email') {
-      continue
-    }
-
-
-    if (params.type !== 'receive') {
-      continue
-    }
-
-    try {
-
-      const curTimeSort = params.timeSort
-      let list = await allEmailLatest(latestId)
-
-      if (list.length === 0) {
-        continue
-      }
-
-      if (params.type !== 'receive') {
-        continue
-      }
-
-      // 确保回来之后条件没变
-      if (params.timeSort !== curTimeSort) {
-        continue
-      }
-
-      emailStore.applyFullList(list)
-
-      for (let email of list) {
-
-        sysEmailScroll.value.addItem(email)
-        await sleep(50)
-
-      }
-
-    } catch (e) {
-      if (e.code === 401 || e.code === 403) {
-        settingStore.settings.autoRefresh = 0;
-      }
-      console.error(e)
-    }
-
-  }
-}
-
+useLatestMail(sysEmailScroll, () => params.type === 'receive' &&
+    !params.userEmail && !params.accountEmail && !params.name && !params.subject, allEmailLatest)
 </script>
 <style>
 

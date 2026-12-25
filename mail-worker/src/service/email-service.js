@@ -23,11 +23,23 @@ import account from "../entity/account";
 import { att } from '../entity/att';
 import telegramService from './telegram-service';
 
+const accountBriefColumns = { ...emailBriefColumns, accountId: email.accountId };
+
 const emailService = {
+
+	// 未传表示普通列表；非法输入必须与未传区分，防止详情请求退化为查询整个列表。
+	parseExactId(value) {
+		if (value === undefined) return undefined;
+		if (typeof value !== 'string' && typeof value !== 'number') return null;
+		return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+	},
 
 	async list(c, params, userId) {
 
 		let { emailId, type, accountId, size, timeSort, allReceive, full } = params;
+		const { unreadOnly, hasAttachment } = params;
+		const exactId = this.parseExactId(params.exactId);
+		const q = Array.from((params.q || '').trim()).slice(0, 100).join('');
 
 		size = Number(size);
 		type = Number(type);
@@ -45,7 +57,7 @@ const emailService = {
 			throw new BizError(t('emptyAccountId'));
 		}
 
-		if (isNaN(size)) {
+		if (!Number.isInteger(size) || size < 0) {
 			size = 10;
 		}
 
@@ -59,14 +71,18 @@ const emailService = {
 			size = 50;
 		}
 
+		const empty = { list: [], total: 0, latestEmail: { emailId: 0, accountId, userId } };
+		if (exactId === null) return empty;
+
 		if (isNaN(allReceive)) {
-			let accountRow = await accountService.selectById(c, accountId);
+			const accountRow = await accountService.selectById(c, accountId);
+			if (!accountRow || accountRow.userId !== userId) return empty;
 			allReceive = accountRow.allReceive;
 		}
 
-		const filters = this.emailListFilters({ userId, accountId, type, allReceive, emailId, timeSort });
-		const countFilters = this.emailListFilters({ userId, accountId, type, allReceive, withCursor: false });
-		const columns = full ? emailListColumns : emailBriefColumns;
+		const filters = this.emailListFilters({ userId, accountId, type, allReceive, exactId, q, unreadOnly, hasAttachment });
+		const cursor = !emailId ? undefined : timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId);
+		const columns = full ? emailListColumns : accountBriefColumns;
 
 		const query = orm(c)
 			.select({
@@ -85,7 +101,7 @@ const emailService = {
 				account,
 				eq(account.accountId, email.accountId)
 			)
-			.where(and(...filters));
+			.where(and(...filters, cursor));
 
 		if (timeSort) {
 			query.orderBy(asc(email.emailId));
@@ -93,17 +109,18 @@ const emailService = {
 			query.orderBy(desc(email.emailId));
 		}
 
-		const listQuery = query.limit(size).all();
+		const listQuery = query.limit(exactId ? Math.min(size, 1) : size).all();
 
-		const totalQuery = orm(c).select({ total: count() }).from(email)
+		// 按主键读取详情时，结果本身就是总数，不另查邮箱总数和最新邮件。
+		const totalQuery = exactId && !emailId && size > 0 ? null : orm(c).select({ total: count() }).from(email)
 			.innerJoin(
 				account,
 				eq(account.accountId, email.accountId)
 			)
-			.where(and(...countFilters))
+			.where(and(...filters))
 			.get();
 
-		const latestEmailQuery = orm(c).select({
+		const latestEmailQuery = exactId ? null : orm(c).select({
 			emailId: email.emailId,
 			accountId: email.accountId,
 			userId: email.userId,
@@ -129,15 +146,7 @@ const emailService = {
 			this.applyListText(list);
 		}
 
-		if (!latestEmail) {
-			latestEmail = {
-				emailId: 0,
-				accountId: accountId,
-				userId: userId,
-			}
-		}
-
-		return { list, total: totalRow.total, latestEmail };
+		return { list, total: totalRow?.total ?? list.length, latestEmail: latestEmail ?? empty.latestEmail };
 	},
 
 	toListText(item) {
@@ -154,7 +163,7 @@ const emailService = {
 		return list;
 	},
 
-	emailListFilters({ userId, accountId, type, allReceive, emailId, timeSort, withCursor = true }) {
+	emailListFilters({ userId, accountId, type, allReceive, exactId, q, unreadOnly, hasAttachment }) {
 		const conditions = [
 			eq(email.userId, userId),
 			eq(email.type, type),
@@ -164,14 +173,39 @@ const emailService = {
 		if (!allReceive) {
 			conditions.push(eq(email.accountId, accountId));
 		}
-		if (withCursor && emailId) {
-			conditions.push(timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId));
+		if (exactId !== undefined) {
+			conditions.push(eq(email.emailId, exactId));
+		}
+		if (unreadOnly === '1') {
+			conditions.push(eq(email.unread, emailConst.unread.UNREAD));
+		}
+		if (hasAttachment === '1') {
+			// 与 /email/attList 一致：排除内嵌图片，多个附件也只匹配一封邮件。
+			conditions.push(sql`exists (
+				select 1 from ${att} where ${att.emailId} = ${email.emailId}
+				and ${att.userId} = ${userId} and ${att.type} = ${attConst.type.ATT} and ${att.contentId} is null
+			)`);
+		}
+		if (q) {
+			// instr 直接匹配字面量。发件箱的收件人可能只在 recipient JSON 内，避免匹配 JSON 键名。
+			const contains = column => sql`instr(lower(${column}), lower(${q})) > 0`;
+			conditions.push(or(
+				contains(email.subject), contains(email.name), contains(email.sendEmail),
+				contains(email.toEmail), contains(email.toName),
+				sql`exists (
+					select 1 from json_tree(case when json_valid(${email.recipient}) then ${email.recipient} else '[]' end) as dest
+					where dest.key in ('address', 'name') and ${contains(sql`dest.atom`)}
+				)`
+			));
 		}
 		return conditions;
 	},
 
-	allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, withCursor = true }) {
+	allEmailListFilters({ exactId, name, subject, accountEmail, userEmail, type }) {
 		const conditions = [];
+		if (exactId !== undefined) {
+			conditions.push(eq(email.emailId, exactId));
+		}
 
 		if (type === 'send') {
 			conditions.push(eq(email.type, emailConst.type.SEND));
@@ -208,10 +242,6 @@ const emailService = {
 
 		if (subject) {
 			conditions.push(sql`${email.subject} COLLATE NOCASE LIKE ${subject + '%'}`);
-		}
-
-		if (withCursor && emailId) {
-			conditions.push(timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId));
 		}
 
 		return conditions;
@@ -260,6 +290,10 @@ const emailService = {
 			subject, //邮件标题
 			attachments = [] //附件
 		} = params;
+
+		if (attachments?.length > 10) {
+			throw new BizError(t('attLimit'));
+		}
 
 		const { r2Domain, send, domainList } = await settingService.query(c);
 
@@ -449,9 +483,6 @@ const emailService = {
 
 		//保存普通附件
 		if (attachments?.length > 0) {
-			if (attachments.length > 10) {
-				throw new BizError(t('attLimit'));
-			}
 			await attService.saveSendAtt(c, attachments, userId, accountId, emailResult.emailId);
 		}
 
@@ -869,6 +900,7 @@ const emailService = {
 
 	async latest(c, params, userId) {
 		let { emailId, accountId, allReceive } = params;
+		const brief = params.full === '0' || params.full === 0;
 		allReceive = Number(allReceive);
 
 		if (isNaN(allReceive)) {
@@ -876,7 +908,7 @@ const emailService = {
 			allReceive = accountRow.allReceive;
 		}
 
-		const list = await orm(c).select({ ...emailListColumns }).from(email)
+		const list = await orm(c).select(brief ? accountBriefColumns : emailListColumns).from(email)
 			.innerJoin(
 				account,
 				eq(account.accountId, email.accountId)
@@ -893,6 +925,11 @@ const emailService = {
 			.orderBy(desc(email.emailId))
 			.limit(20);
 
+		return this.prepareLatest(c, list, brief);
+	},
+
+	async prepareLatest(c, list, brief) {
+		if (brief) return this.applyListText(list);
 		await this.emailAddAtt(c, list);
 		for (const item of list) {
 			item.listText = this.toListText(item);
@@ -941,6 +978,8 @@ const emailService = {
 	async allList(c, params) {
 
 		let { emailId, size, name, subject, accountEmail, userEmail, type, timeSort, full } = params;
+		const exactId = this.parseExactId(params.exactId);
+		const empty = { list: [], total: 0, latestEmail: { emailId: 0, accountId: 0, userId: 0 } };
 
 		size = Number(size);
 		emailId = Number(emailId) || 0;
@@ -950,8 +989,11 @@ const emailService = {
 		if (type === undefined) {
 			type = 'receive';
 		}
+		if (exactId === null || (exactId && !['all', 'receive', 'send', 'delete', 'noone'].includes(type))) {
+			return empty;
+		}
 
-		if (isNaN(size)) {
+		if (!Number.isInteger(size) || size < 0) {
 			size = 10;
 		}
 
@@ -965,24 +1007,24 @@ const emailService = {
 
 		full = full === 1;
 
-		const filters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort });
-		const countFilters = this.allEmailListFilters({ emailId, name, subject, accountEmail, userEmail, type, timeSort, withCursor: false });
+		const filters = this.allEmailListFilters({ exactId, name, subject, accountEmail, userEmail, type });
+		const cursor = !emailId ? undefined : timeSort ? gt(email.emailId, emailId) : lt(email.emailId, emailId);
 		const columns = full ? emailListColumns : emailBriefColumns;
 
 		const query = orm(c).select({ ...columns, userEmail: user.email })
 			.from(email)
 			.leftJoin(user, eq(email.userId, user.userId))
-			.where(and(...filters));
+			.where(and(...filters, cursor));
 
 		// count 不搜用户时无需 join user
 		const queryCount = userEmail
 			? orm(c).select({ total: count() })
 				.from(email)
 				.leftJoin(user, eq(email.userId, user.userId))
-				.where(and(...countFilters))
+				.where(and(...filters))
 			: orm(c).select({ total: count() })
 				.from(email)
-				.where(and(...countFilters));
+				.where(and(...filters));
 
 		if (timeSort) {
 			query.orderBy(asc(email.emailId));
@@ -990,9 +1032,9 @@ const emailService = {
 			query.orderBy(desc(email.emailId));
 		}
 
-		const listQuery = query.limit(size).all();
-		const totalQuery = queryCount.get();
-		const latestEmailQuery = orm(c).select({
+		const listQuery = query.limit(exactId ? Math.min(size, 1) : size).all();
+		const totalQuery = exactId && !emailId && size > 0 ? null : queryCount.get();
+		const latestEmailQuery = exactId ? null : orm(c).select({
 			emailId: email.emailId,
 			accountId: email.accountId,
 			userId: email.userId,
@@ -1008,22 +1050,16 @@ const emailService = {
 			this.applyListText(list);
 		}
 
-		if (!latestEmail) {
-			latestEmail = {
-				emailId: 0,
-				accountId: 0,
-				userId: 0,
-			}
-		}
-
-		return { list: list, total: totalRow.total, latestEmail };
+		return { list, total: totalRow?.total ?? list.length, latestEmail: latestEmail ?? empty.latestEmail };
 	},
 
 	async allEmailLatest(c, params) {
 
 		const { emailId } = params;
+		const brief = params.full === '0' || params.full === 0;
+		const columns = brief ? emailBriefColumns : emailListColumns;
 
-		let list = await orm(c).select({ ...emailListColumns, userEmail: user.email }).from(email)
+		const list = await orm(c).select({ ...columns, userEmail: user.email }).from(email)
 			.leftJoin(user, eq(email.userId, user.userId))
 			.where(
 				and(
@@ -1033,11 +1069,7 @@ const emailService = {
 			.orderBy(desc(email.emailId))
 			.limit(20);
 
-		await this.emailAddAtt(c, list);
-		for (const item of list) {
-			item.listText = this.toListText(item);
-		}
-		return list;
+		return this.prepareLatest(c, list, brief);
 	},
 
 	async emailAddAtt(c, list) {

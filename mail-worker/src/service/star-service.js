@@ -6,7 +6,6 @@ import { and, desc, eq, lt, sql, inArray } from 'drizzle-orm';
 import email from '../entity/email';
 import { emailListColumns, emailBriefColumns } from '../lib/email-list-columns';
 import { isDel } from '../const/entity-const';
-import attService from "./att-service";
 import { t } from '../i18n/i18n'
 const starService = {
 
@@ -43,8 +42,11 @@ const starService = {
 
 	async list(c, params, userId) {
 		let { emailId, size, full } = params;
+		const exactId = emailService.parseExactId(params.exactId);
+		if (exactId === null) return { list: [] };
 		emailId = Number(emailId) || 0;
 		size = Number(size);
+		if (!Number.isInteger(size) || size < 0) size = 10;
 		full = Number(full) === 1;
 		const columns = full ? emailListColumns : emailBriefColumns;
 
@@ -57,24 +59,18 @@ const starService = {
 			.where(
 				and(
 					eq(star.userId, userId),
+					eq(email.userId, userId),
 					eq(email.isDel, isDel.NORMAL),
+					exactId ? eq(star.emailId, exactId) : undefined,
 					emailId ? lt(star.emailId, emailId) : undefined))
 			.orderBy(desc(star.emailId))
-			.limit(size)
+			.limit(exactId ? Math.min(size, 1) : size)
 			.all();
 
 		if (full) {
-			const emailIds = list.map(item => item.emailId);
-			const attsList = await attService.selectByEmailIds(c, emailIds);
-			list.forEach(emailRow => {
-				emailRow.attList = attsList.filter(attsRow => attsRow.emailId === emailRow.emailId);
-			});
+			await emailService.emailAddAtt(c, list);
 		} else {
-			list.forEach(emailRow => {
-				emailRow.listText = emailService.toListText(emailRow);
-				delete emailRow.text;
-				delete emailRow.content;
-			});
+			emailService.applyListText(list);
 		}
 
 		return { list };

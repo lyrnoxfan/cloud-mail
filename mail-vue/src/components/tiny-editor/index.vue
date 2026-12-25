@@ -1,28 +1,27 @@
 <template>
-  <div class="editor-box" :class="showLoading ? 'editor-box-loading' : ''">
-    <loading class="loading" v-if="showLoading"/>
-    <textarea v-else style="outline: none" :id="editorId" ref="editorRef"></textarea>
+  <div class="editor-box">
+    <loading class="loading" v-if="!isInitialized"/>
+    <!-- TinyMCE copies an inline display:none to the editor container. -->
+    <textarea style="position: absolute; opacity: 0" tabindex="-1" :id="editorId" ref="editorRef"></textarea>
   </div>
 </template>
 
 <script setup>
-import {ref, onMounted, onBeforeUnmount, watch, nextTick, shallowRef, defineEmits, computed} from 'vue';
+import {ref, onMounted, onBeforeUnmount, watch, nextTick, shallowRef, computed} from 'vue';
 import loading from "@/components/loading/index.vue";
 import {useI18n} from 'vue-i18n'
 import {useUiStore} from '@/store/ui.js'
 import {useSettingStore} from '@/store/setting.js'
+import {isSaveShortcut} from '@/utils/compose.js'
 
 defineExpose({
-  clearEditor,
+  resetContent,
   focus,
-  getContent
+  getContent,
+  getText
 })
 
 const props = defineProps({
-  defValue: {
-    type: String,
-    default: ''
-  },
   editorId: {
     type: String,
     default: () => `editor-${Date.now()}`
@@ -31,11 +30,11 @@ const props = defineProps({
 
 
 const {locale} = useI18n()
-const emit = defineEmits(['change','focus']);
+const emit = defineEmits(['focus', 'save']);
 const editor = shallowRef(null);
+let pendingContent = '';
 const isInitialized = ref(false);
 const editorRef = ref(null);
-const showLoading = ref(false);
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
 
@@ -47,13 +46,9 @@ onBeforeUnmount(() => {
   destroyEditor();
 });
 
-watch(() => props.defValue, (newValue) => {
-  if (editor.value && editor.value.getContent() !== newValue) {
-    editor.value.setContent(newValue);
-  }
-});
-
 watch(() => [uiStore.dark, settingStore.lang], () => {
+  if (!window.tinymce) return;
+  pendingContent = getContent();
   destroyEditor();
   initEditor();
 });
@@ -66,22 +61,22 @@ const language = computed(() => {
   return 'en'
 })
 
-function clearEditor() {
-  if (editor.value) {
-    editor.value.setContent('');
-  }
+function resetContent(content = '') {
+  pendingContent = content;
+  // Reset undo history as well, so undo never restores a different message.
+  if (isInitialized.value) editor.value.resetContent(content);
 }
 
 function initTinyMCE() {
   if (window.tinymce) {
     initEditor();
   } else {
-    showLoading.value = true;
     const script = document.createElement('script');
     script.src = '/tinymce/tinymce.min.js';
-    script.onload = () => initEditor();
+    script.onload = () => {
+      if (editorRef.value && !editor.value) initEditor();
+    };
     document.head.appendChild(script);
-    showLoading.value = false;
   }
 }
 
@@ -90,7 +85,6 @@ function initEditor() {
     selector: `#${props.editorId}`,
     statusbar: false,
     height: "100%",
-    auto_focus: true,
     //relative_urls: false,  //阻止 img标签域名和网站域名相同 自动把链接转换相对路径
     //remove_script_host: false, // 阻止删除 URL 中的域名
     forced_root_block: 'div',
@@ -113,19 +107,20 @@ function initEditor() {
     setup: (ed) => {
       editor.value = ed;
       ed.on('init', () => {
-        ed.setContent(props.defValue);
+        if (ed !== editor.value) return;
+        ed.resetContent(pendingContent);
         isInitialized.value = true;
       });
-      ed.on('input change', () => {
-        const content = ed.getContent();
-        const text = ed.getContent({format: 'text'});
-        emit('change', content, text);
+      // Iframe keyboard events don't bubble up to the compose window.
+      ed.on('keydown', (event) => {
+        if (!isSaveShortcut(event)) return;
+        event.preventDefault();
+        if (!event.repeat) emit('save');
       });
       ed.on('focus', () => {
-        emit('focus', focus);
+        emit('focus');
       })
     },
-    autofocus: true,
     branding: false,
     file_picker_types: 'image',
     image_dimensions: false,
@@ -159,18 +154,22 @@ function initEditor() {
 
 function focus() {
   nextTick(() => {
-    editor.value.focus()
+    if (isInitialized.value) editor.value.focus()
   })
 }
 
 function getContent() {
-  return editor.value.getContent()
+  return isInitialized.value ? editor.value.getContent() : pendingContent
 }
 
+function getText() {
+  if (isInitialized.value) return editor.value.getContent({format: 'text'})
+}
 
 function destroyEditor() {
   if (editor.value) {
-    editor.value.destroy();
+    isInitialized.value = false;
+    editor.value.remove();
     editor.value = null;
   }
 }
@@ -178,18 +177,18 @@ function destroyEditor() {
 
 <style lang="scss" scoped>
 .editor-box {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
   height: 100%;
   width: 100%;
 }
 
 .loading {
+  position: absolute;
+  inset: 0;
   margin: auto;
-}
-
-.editor-box-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  pointer-events: none;
 }
 
 :deep(.tox-tbtn.tox-tbtn--select.tox-tbtn--bespoke) {

@@ -1,6 +1,6 @@
 <template>
   <div class="send" v-show="show">
-    <div class="write-box">
+    <div class="write-box" :inert="closing" role="dialog" aria-modal="true" :aria-label="t('send')">
       <div class="title">
         <div class="title-left">
           <span class="title-text">
@@ -8,14 +8,22 @@
           </span>
           <span class="sender">{{ $t('sender') }}:</span>
           <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <span class="send-email" :title="form.sendEmail">&lt;{{ form.sendEmail }}&gt;</span>
         </div>
-        <div @click="close" style="cursor: pointer;">
+        <el-button type="primary" link class="save-draft" :loading="saving" :disabled="readingFiles"
+                   :title="`${t('saveDraft')} (Ctrl/⌘+S)`" @click="saveCurrentDraft()">
+          {{ t('saveDraft') }}
+        </el-button>
+        <button type="button" class="icon-button" :aria-label="t('close')" @click="close" :disabled="readingFiles || saving">
           <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
-        </div>
+        </button>
       </div>
       <div class="container">
-        <el-input-tag  @add-tag="addTagChange" tag-type="primary" @input="inputChange" size="default" v-model="form.receiveEmail" >
+        <el-input-tag ref="recipientInput" @add-tag="addTagChange" tag-type="primary" @input="inputChange"
+                      :aria-label="t('recipient')" size="default" v-model="form.receiveEmail">
+          <template #tag="{value}">
+            <span :class="{'invalid-recipient': !isEmail(value)}" :title="isEmail(value) ? value : t('invalidRecipient')">{{ value }}</span>
+          </template>
           <template #prefix>
             <div class="item-title" >{{ $t('recipient') }}</div>
             <el-select
@@ -38,44 +46,45 @@
             </el-select>
           </template>
           <template #suffix>
-            <div style="display: flex;margin-right: 3px;">
-              <Icon icon="fa7-solid:user-plus" width="20" height="20" class="add-contact" @click.stop="openContacts" />
-            </div>
+            <button type="button" class="icon-button add-contact" :aria-label="t('recentContacts')" @click.stop="openContacts">
+              <Icon icon="fa7-solid:user-plus" width="20" height="20" />
+            </button>
           </template>
         </el-input-tag>
         <el-input v-model="form.subject" :placeholder="t('subject')" />
-        <tinyEditor :def-value="defValue" ref="editor" @change="change" @focus="focusChange" />
+        <tinyEditor ref="editor" @focus="focusChange" @save="saveCurrentDraft()" />
         <div class="button-item">
-          <div class="att-add" @click="chooseFile">
+          <button type="button" class="icon-button" @click="chooseFile" :aria-label="t('attachments')" :disabled="readingFiles || saving">
             <Icon icon="iconamoon:attachment-fill" width="24" height="24"/>
-          </div>
-          <div class="att-clear" @click="clearContent">
-            <Icon icon="icon-park-outline:clear-format" width="24" height="24 "/>
-          </div>
-          <div class="att-list">
+          </button>
+          <button type="button" class="icon-button" @click="clearContent" :aria-label="t('clear')" :disabled="readingFiles || saving">
+            <Icon icon="icon-park-outline:clear-format" width="24" height="24"/>
+          </button>
+          <div v-if="form.attachments.length" class="att-list">
             <div class="att-item" v-for="(item,index) in form.attachments" :key="index">
               <Icon v-bind="getIconByName(item.filename)"/>
-              <span class="att-filename">{{ item.filename }}</span>
+              <span class="att-filename" :title="item.filename">{{ item.filename }}</span>
               <span class="att-size">{{ formatBytes(item.size) }}</span>
-              <Icon style="cursor: pointer;" icon="material-symbols-light:close-rounded" @click="delAtt(index)"
-                    width="22" height="22"/>
+              <button type="button" class="icon-button" :aria-label="`${t('delete')} ${item.filename}`" @click="delAtt(index)">
+                <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
+              </button>
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
+          <div class="send-actions">
             <el-select v-if="settingStore.settings.hasSelfSmtp" v-model="form.sendChannel" size="small"
                        style="width: 118px;" :title="t('sendChannel')">
               <el-option :label="t('defaultChannel')" value="default"/>
               <el-option :label="t('selfSmtpChannel')" value="self"/>
             </el-select>
-            <el-button type="primary" @click="sendEmail" v-if="form.sendType === 'reply'">{{ $t('reply') }}</el-button>
-            <el-button type="primary" @click="sendEmail" v-else-if="form.sendType === 'forward'">{{ $t('forward') }}</el-button>
-            <el-button type="primary" @click="sendEmail" v-else>{{ $t('send') }}</el-button>
+            <el-button type="primary" @click="sendEmail" :loading="readingFiles" :disabled="saving">
+              {{ t(form.sendType || 'send') }}
+            </el-button>
           </div>
         </div>
       </div>
     </div>
     <el-dialog top="10vh" v-model="showContacts" @closed="clearSelectContact" :title="t('recentContacts')">
-      <el-table ref="contactsTabRef" row-key="email" :data="contacts" style="height: 445px">
+      <el-table ref="contactsTabRef" row-key="email" :data="contacts" style="height: min(445px, 55dvh)">
         <el-table-column type="selection" width="32" />
         <el-table-column property="email" :label="t('emailAccount')" >
           <template #default="props">
@@ -99,7 +108,7 @@
 </template>
 <script setup>
 import tinyEditor from '@/components/tiny-editor/index.vue'
-import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} from "vue";
+import {h, nextTick, onMounted, onUnmounted, reactive, ref, computed} from "vue";
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
@@ -107,6 +116,10 @@ import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
+import {
+  composeForm, deleteDrafts, hasDraftContent, isSaveShortcut, isUnchangedQuote, MAX_ATTACHMENTS,
+  normalizeRecipients, readAttachments, saveDraft, sendError
+} from "@/utils/compose.js";
 import {getIconByName} from "@/utils/icon-utils.js";
 import sendPercent from "@/components/send-percent/index.vue"
 import {toOssDomain} from "@/utils/convert.js";
@@ -116,6 +129,7 @@ import {userDraftStore} from "@/store/draft.js";
 import {useWriterStore} from "@/store/writer.js";
 import db from "@/db/db.js";
 import dayjs from "dayjs";
+import {escape} from 'lodash-es';
 import {useI18n} from "vue-i18n";
 import router from "@/router/index.js";
 import {ElMessageBox} from "element-plus";
@@ -137,33 +151,18 @@ const editor = ref({})
 const userStore = useUserStore();
 const show = ref(false);
 const percent = ref(0)
-let percentMessage = null
 let sending = false
-const defValue = ref('')
+const saving = ref(false)
+const closing = ref(false)
+const readingFiles = ref(false)
+const recipientInput = ref()
+let confirming = false
 const contactsTabRef = ref({})
 const showContacts = ref(false)
 const mySelect = ref()
 let selectStatus = false
-const backReply = reactive({
-  receiveEmail: [],
-  subject: '',
-  content: '',
-  sendType: ''
-})
-const form = reactive({
-  sendEmail: '',
-  receiveEmail: [],
-  accountId: -1,
-  name: '',
-  subject: '',
-  content: '',
-  sendType: '',
-  sendChannel: 'default',
-  text: '',
-  emailId: 0,
-  attachments: [],
-  draftId: null,
-})
+let backReply = null
+const form = reactive(composeForm())
 
 const selectRecipientList = ref([])
 
@@ -172,10 +171,8 @@ const contacts = computed(() => writerStore.sendRecipientRecord.map(item => ({em
 function openContacts() {
   showContacts.value = true
   nextTick(() => {
-    form.receiveEmail.forEach(item => {
-      if (writerStore.sendRecipientRecord.includes(item)) {
-        contactsTabRef.value.toggleRowSelection({email: item});
-      }
+    contacts.value.forEach(item => {
+      if (form.receiveEmail.includes(item.email)) contactsTabRef.value.toggleRowSelection(item, true)
     })
   })
 }
@@ -189,7 +186,7 @@ function deleteContact() {
     const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
     form.receiveEmail = form.receiveEmail.filter(item => !contactList.includes(item));
     writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(item => !contactList.includes(item));
-  })
+  }, () => {})
 }
 
 function chooseContact() {
@@ -213,7 +210,11 @@ function clearSelectContact() {
 }
 
 function selectChange(value) {
-  form.receiveEmail.push(value)
+  // Blurring the input while choosing a suggestion may have committed its prefix.
+  recipientInput.value.blur()
+  const last = form.receiveEmail.at(-1)
+  if (last && !isEmail(last) && value.startsWith(last)) form.receiveEmail.pop()
+  if (!form.receiveEmail.includes(value)) form.receiveEmail.push(value)
 }
 
 function selectStatusChange(status) {
@@ -238,32 +239,19 @@ function inputChange(value) {
 
 }
 
-function addTagChange(val) {
-
-  const emails = Array.from(new Set(
-      val.split(/[,，]/).map(item => item.trim()).filter(item => item)
-  ));
-
-  form.receiveEmail.splice(form.receiveEmail.length - 1, 1)
-
-  let has = false
-  emails.forEach(email => {
-    if (isEmail(email) && !form.receiveEmail.includes(email)) {
-      form.receiveEmail.push(email)
-      has = true
-    }
-  })
-  if (selectStatus && has) openSelect()
+function addTagChange(value) {
+  form.receiveEmail = normalizeRecipients(form.receiveEmail)
+  if (selectStatus && isEmail(value)) openSelect()
 }
 
 function clearContent() {
+  if (readingFiles.value || saving.value) return
+  confirming = true
   ElMessageBox.confirm(t('clearContentConfirm'), {
     confirmButtonText: t('confirm'),
     cancelButtonText: t('cancel'),
     type: 'warning'
-  }).then(() => {
-    resetForm()
-  })
+  }).then(() => resetForm(true), () => {}).finally(() => { confirming = false })
 
 }
 
@@ -272,167 +260,116 @@ function delAtt(index) {
 }
 
 function chooseFile() {
+  if (readingFiles.value || saving.value) return
   const doc = document.createElement("input")
   doc.setAttribute("type", "file")
   doc.multiple = true;
-  doc.click()
   doc.onchange = async (e) => {
-
-    const fileList = e.target.files;
-
-    for (const file of fileList) {
-
-      const size = file.size
-      const filename = file.name
-      const contentType = file.type
-
-      const content = await fileToBase64(file)
-      form.attachments.push({content, filename, size, contentType})
-
+    const files = e.target.files
+    if (!show.value || saving.value || !files?.length) return
+    if (files.length + form.attachments.length > MAX_ATTACHMENTS) {
+      ElMessage.warning(t('attLimit'))
+      return
     }
-
+    readingFiles.value = true
+    try {
+      form.attachments.push(...await readAttachments(files, fileToBase64))
+    } catch {
+      ElMessage.error(t('attachmentReadError'))
+    } finally {
+      readingFiles.value = false
+    }
   }
+  doc.click()
+}
+
+function syncEditor() {
+  recipientInput.value.blur()
+  form.content = editor.value.getContent()
+  form.text = editor.value.getText() ?? form.text
 }
 
 async function sendEmail() {
+  if (sending || saving.value || readingFiles.value || !show.value) return
+  syncEditor()
 
-  if (form.receiveEmail.length === 0) {
-    ElMessage({
-      message: t('emptyRecipientMsg'),
-      type: 'error',
-      plain: true,
-    })
+  const error = sendError(form)
+  if (error) {
+    ElMessage({message: t(error), type: 'error', plain: true})
     return
   }
 
-  if (!form.subject) {
-    ElMessage({
-      message: t('emptySubjectMsg'),
-      type: 'error',
-      plain: true,
-    })
-    return
-  }
-
-  if (!form.content) {
-    form.content = editor.value.getContent();
-  }
-
-  if (!form.content) {
-    ElMessage({
-      message: t('emptyContentMsg'),
-      type: 'error',
-      plain: true,
-    })
-    return
-  }
-
-  if (form.manyType === 'divide' && form.attachments.length > 0) {
-    ElMessage({
-      message: t('noSeparateSendMsg'),
-      type: 'error',
-      plain: true,
-    })
-    return
-  }
-
-  if (sending) {
-    ElMessage({
-      message: t('sendingErrorMsg'),
-      type: 'error',
-      plain: true,
-    })
-    return
-  }
-
-  percentMessage = ElMessage({
+  const percentMessage = ElMessage({
     message: () => h(sendPercent, {value: percent.value, desc: t('sending')}),
-    dangerouslyUseHTMLString: true,
     plain: true,
     duration: 0,
     customClass: 'message-bottom'
   })
 
   sending = true
-
   show.value = false
-
-  emailSend(form, (e) => {
-    percent.value = Math.round((e.loaded * 98) / e.total)
-  }).then(emailList => {
-    const email = emailList[0]
-    emailList.forEach(item => {
-      emailStore.sendScroll?.addItem(item)
+  const draftDb = db.value
+  const {draftId, ...message} = composeForm(form)
+  try {
+    await emailSend(message, ({loaded, total}) => {
+      if (total) percent.value = Math.round(loaded * 98 / total)
     })
-
-    ElNotification({
-      title: t('sendSuccessMsg'),
-      type: "success",
-      message: h('span', {style: 'color: teal'}, email.subject),
-      position: 'bottom-right'
-    })
-
-    userStore.refreshUserInfo();
-
-    addRecipientRecord();
-
-    if (form.draftId) {
-      form.subject = ''
-      form.content = ''
-      form.receiveEmail = []
-      draftStore.setDraft = {...toRaw(form)}
-    }
-
-    show.value = false
-    resetForm();
-  }).catch((e) => {
+  } catch (e) {
+    show.value = true
     ElNotification({
       title: t('sendFailMsg'),
-      type: e.code === 403 ? 'warning' : 'error',
-      message: h('span', {style: 'color: teal'}, e.message),
+      type: e?.code === 403 ? 'warning' : 'error',
+      message: h('span', {style: 'color: var(--el-color-primary)'}, e?.message || t('reqFailErrorMsg')),
       position: 'bottom-right'
     })
-    if (e.code === 401) {
+    // Keep the editor available for recovery if local storage is also unavailable.
+    if ((e?.code === 401 || e?.response?.status === 401) && await saveCurrentDraft(true)) {
       localStorage.removeItem('token');
       router.replace('/login');
     }
-    show.value = true
-    addRecipientRecord();
-  }).finally(() => {
+    return
+  } finally {
     percentMessage.close()
     percent.value = 0
     sending = false
+  }
+
+  // Only the request above can fail the send. A local error must not prompt a resend.
+  resetForm()
+  ElNotification({
+    title: t('sendSuccessMsg'),
+    type: 'success',
+    message: h('span', {style: 'color: var(--el-color-primary)'}, message.subject),
+    position: 'bottom-right'
   })
+  if (draftId != null) {
+    try {
+      await deleteDrafts(draftDb, [draftId])
+      draftStore.refreshList++
+    } catch {
+      ElMessage.warning(t('draftDeleteError'))
+    }
+  }
+  emailStore.sendScroll?.refreshList()
+  userStore.refreshUserInfo()
+  addRecipientRecord(message.receiveEmail)
 }
 
-function addRecipientRecord() {
+function addRecipientRecord(recipients) {
   writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(
-      email => !form.receiveEmail.includes(email)
+      email => !recipients.includes(email)
   );
 
-  writerStore.sendRecipientRecord.unshift(...form.receiveEmail);
+  writerStore.sendRecipientRecord.unshift(...recipients);
   writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.slice(0, 500);
 }
 
-function resetForm() {
-  form.receiveEmail = []
-  form.subject = ''
-  form.content = ''
-  form.manyType = null
-  form.attachments = []
-  form.sendType = ''
-  form.emailId = 0
-  form.draftId = null
-  backReply.content = ''
-  backReply.subject = ''
-  backReply.receiveEmail = []
-  backReply.sendType = ''
-  editor.value.clearEditor()
-}
-
-function change(content, text) {
-  form.content = content;
-  form.text = text
+function resetForm(keepSender = false) {
+  const {name, sendEmail, accountId, sendChannel, draftId} = form
+  Object.assign(form, composeForm(keepSender ? {name, sendEmail, accountId, sendChannel, draftId} : {}))
+  selectRecipientList.value = []
+  backReply = null
+  editor.value?.resetContent()
 }
 
 function focusChange() {
@@ -440,79 +377,51 @@ function focusChange() {
 }
 
 function openForward(email) {
-  resetForm();
-
-  email.subject = email.subject || ''
-
-  form.subject = email.subject
+  if (!open()) return
+  form.subject = email.subject || ''
   form.sendType = 'forward'
-
-  defValue.value = ''
-
-  setTimeout(() => {
-    defValue.value = `
-      ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
-    `
-    open()
-
-    nextTick(() => {
-      backReply.content = editor.value.getContent()
-      backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
-      backReply.sendType = form.sendType
-    })
-
-  });
+  setQuote(quotedBody(email))
 }
 
 function openReply(email) {
-
-  resetForm();
-
-  email.subject = email.subject || ''
-
+  if (!open()) return
+  const subject = email.subject || ''
   form.receiveEmail.push(email.sendEmail)
-  form.subject = (
-      email.subject.startsWith('Re:') ||
-      email.subject.startsWith('Re：') ||
-      email.subject.startsWith('回复：') ||
-      email.subject.startsWith('回复:')) ? email.subject : 'Re: ' + email.subject
+  form.subject = /^(Re|回复)[:：]/i.test(subject) ? subject : 'Re: ' + subject
   form.sendType = 'reply'
   form.emailId = email.emailId
 
-  defValue.value = ''
-
-  setTimeout(() => {
-    defValue.value = `
+  setQuote(`
     <div></div>
     <div>
     <br>
-        ${formatDetailDate(email.createTime)} ${email.name} &lt${email.sendEmail}&gt ${t('wrote')}:
+        ${formatDetailDate(email.createTime)} ${escape(email.name)} &lt;${escape(email.sendEmail)}&gt; ${t('wrote')}:
     </div>
     <blockquote class="mceNonEditable" style="margin: 0 0 0 0.8ex;border-left: 1px solid rgb(204,204,204);padding-left: 1ex;">
-      <articl>
-          ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
-      </article>
-    </blockquote>`
-    open()
-
-    nextTick(() => {
-      backReply.content = editor.value.getContent()
-      backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
-      backReply.sendType = form.sendType
-    })
-  })
-
+      <article>${quotedBody(email)}</article>
+    </blockquote>`)
 }
 
-function formatImage(content) {
-  content = content || '';
+function setQuote(content) {
+  editor.value.resetContent(content)
+  syncEditor()
+  backReply = composeForm(form)
+}
+
+function quotedBody({content, text}) {
+  if (!content) return `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${escape(text)}</pre>`
   const domain = settingStore.settings.r2Domain;
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
+function canOpen() {
+  if (sending) ElMessage.warning(t('sendingErrorMsg'))
+  return !sending && !show.value
+}
+
 function open() {
+  if (!canOpen()) return false
+  form.sendChannel = settingStore.settings.hasSelfSmtp ? 'self' : 'default'
   if (!accountStore.currentAccount.email) {
     form.sendEmail = userStore.user.email;
     form.accountId = userStore.user.account.accountId;
@@ -524,93 +433,89 @@ function open() {
   }
   show.value = true;
   editor.value.focus()
+  return true
 }
 
 function openDraft(draft) {
-  Object.assign(form, {...draft})
-  defValue.value = ''
-  setTimeout(() => defValue.value = form.content)
+  if (!canOpen()) return
+  Object.assign(form, composeForm(draft))
+  if (!settingStore.settings.hasSelfSmtp) form.sendChannel = 'default'
+  editor.value.resetContent(form.content)
   show.value = true;
   editor.value.focus()
 }
 
 const handleKeyDown = (event) => {
-  if (event.key === 'Escape') {
+  if (!show.value || event.defaultPrevented || event.isComposing || showContacts.value || confirming) return
+  if (isSaveShortcut(event)) {
+    event.preventDefault()
+    if (!event.repeat) saveCurrentDraft()
+  } else if (event.key === 'Escape' && !selectStatus) {
     close()
   }
 };
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown);
-  //默认发件通道改为自建（ccs postfix 中转）
-  if (settingStore.settings.hasSelfSmtp && form.sendChannel === 'default') {
-    form.sendChannel = 'self';
-  }
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
 });
 
-function close() {
+function dismiss() {
+  show.value = false
+  resetForm()
+}
 
-  if (selectStatus) openSelect();
-
-  if (!form.content) {
-    form.content = editor.value.getContent();
+async function saveCurrentDraft(andClose = false) {
+  if (!show.value || saving.value || readingFiles.value || confirming) return
+  syncEditor()
+  if (!hasDraftContent(form)) {
+    ElMessage.warning(t('emptyContentMsg'))
+    return
   }
-
-  if (form.draftId) {
-    draftStore.setDraft = {...toRaw(form)}
-    show.value = false
-    resetForm()
-    return;
-  }
-
-  if (!(form.content || form.subject || form.receiveEmail.length > 0)) {
-    show.value = false
-    resetForm()
-    return;
-  }
-
-  if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
-    let subjectFlag = form.subject === backReply.subject
-    let contentFlag = editor.value.getContent() === backReply.content
-    let receiveFlag = form.receiveEmail.length === 1 && form.receiveEmail[0] === backReply.receiveEmail[0]
-    if (backReply.sendType === 'forward' && form.receiveEmail.length === 0) {
-      receiveFlag = true;
-    }
-    if (subjectFlag && contentFlag && receiveFlag) {
-      resetForm();
-      close()
-      return;
-    }
-  }
-
-  ElMessageBox.confirm(t('saveDraftConfirm'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning',
-    distinguishCancelAndClose: true
-  }).then(async () => {
-    const formData = {...toRaw(form)};
-    delete formData.draftId
-    delete formData.attachments
-    formData.createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss');
-    const draftId = await db.value.draft.add({...formData})
-    db.value.att.add({draftId, attachments: toRaw(form.attachments)})
+  saving.value = true
+  closing.value = andClose
+  try {
+    const now = dayjs().utc().format('YYYY-MM-DD HH:mm:ss')
+    form.draftId = await saveDraft(db.value, form, now)
     draftStore.refreshList++
-    show.value = false
-    await nextTick(() => {
-      resetForm()
-    })
-  }).catch((action) => {
-    if (action === 'cancel') {
-      show.value = false
-      resetForm()
-    }
-  })
+    if (andClose) dismiss()
+    else ElMessage.success(t('saveSuccessMsg'))
+    return true
+  } catch {
+    ElMessage.error(t('draftSaveError'))
+    return false
+  } finally {
+    saving.value = false
+    closing.value = false
+  }
+}
 
+async function close() {
+  if (!show.value || saving.value || readingFiles.value || confirming || showContacts.value) return
+  syncEditor()
+  if (selectStatus) openSelect()
+  if (!hasDraftContent(form)) return dismiss()
+  if (form.draftId != null) return saveCurrentDraft(true)
+  if (isUnchangedQuote(form, backReply)) return dismiss()
+
+  confirming = true
+  try {
+    await ElMessageBox.confirm(t('saveDraftConfirm'), {
+      confirmButtonText: t('saveDraft'),
+      cancelButtonText: t('discardDraft'),
+      type: 'warning',
+      distinguishCancelAndClose: true
+    })
+  } catch (action) {
+    if (action === 'cancel') dismiss()
+    return
+  } finally {
+    confirming = false
+  }
+  await saveCurrentDraft(true)
 }
 
 </script>
@@ -633,10 +538,29 @@ function close() {
   left: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 2000;
+
+  .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    padding: 0;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    color: var(--text-2);
+    &:hover { color: var(--accent-ink); background: var(--accent-soft); }
+    &:disabled { opacity: .5; cursor: wait; }
+    &.add-contact { height: 28px; width: 28px; }
+  }
 
   .write-box {
     background: var(--card);
@@ -647,7 +571,8 @@ function close() {
     padding: 0;
     border-radius: 14px;
     display: grid;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
     @media (max-width: 1024px) {
       width: 100%;
@@ -668,12 +593,16 @@ function close() {
       border-bottom: 1px solid var(--separator);
 
       .title-left {
+        min-width: 0;
         align-items: center;
         display: grid;
-        grid-template-columns: auto auto auto 1fr;
+        grid-template-columns: auto auto minmax(0, auto) minmax(0, 1fr);
       }
 
-      .title-text {
+      .save-draft {
+        margin: 0 12px 0 auto;
+        padding-left: 8px;
+        flex-shrink: 0;
       }
 
       .sender {
@@ -683,10 +612,13 @@ function close() {
       .sender-name {
         margin-left: 8px;
         font-weight: bold;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .send-email {
-        color: #999896;
+        color: var(--el-text-color-secondary);
         margin-left: 5px;
         white-space: nowrap;
         text-overflow: ellipsis;
@@ -694,65 +626,69 @@ function close() {
       }
 
 
-      div {
-        display: flex;
-        align-items: center;
+      @media (max-width: 600px) {
+        padding: max(6px, env(safe-area-inset-top)) 8px 6px 12px;
+        .title-left { grid-template-columns: auto minmax(0, 1fr); }
+        .sender, .sender-name { display: none; }
+        .save-draft { margin-right: 0; min-height: 36px; }
       }
     }
 
     .container {
-      height: 100%;
       display: grid;
-      grid-template-rows: auto auto 1fr auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(150px, 1fr) auto;
       gap: 12px;
       padding: 16px;
       overflow-y: auto;
 
-      .item-title {
+      @media (max-width: 767px) {
+        padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+        gap: 8px;
+      }
+      .invalid-recipient { color: var(--el-color-danger); }
+      :deep(.el-input-tag__inner) {
+        max-height: 96px;
+        overflow-y: auto;
       }
 
       .button-item {
         display: grid;
-        grid-template-columns: auto auto 1fr auto;
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
         align-items: center;
-        @media (max-width: 767px) {
-          grid-template-columns: auto auto 1fr;
-          row-gap: 10px;
-          > div:last-child {
-            grid-column: 1 / -1;
-            justify-content: flex-end;
-          }
-        }
-
-        .att-add {
-          cursor: pointer;
-        }
-
-        .att-clear {
-          cursor: pointer;
-          margin-left: 10px;
+        .send-actions {
+          grid-column: 4;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          justify-content: flex-end;
         }
 
         .att-list {
           display: grid;
           gap: 5px;
-          grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
           padding-left: 10px;
           padding-right: 10px;
           max-height: 110px;
           overflow-y: auto;
-          @media (max-width: 450px) {
-            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+          @media (max-width: 767px) {
+            grid-row: 1;
+            grid-column: 1 / -1;
+            padding: 0;
+            margin-bottom: 6px;
+            max-height: 82px;
           }
 
           .att-item {
             display: grid;
-            grid-template-columns: auto 1fr auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto;
+            align-items: center;
             gap: 5px;
-            height: 32px;
+            min-height: 36px;
             font-size: 14px;
-            padding: 4px 5px;
-            background: var(--light-ill);
+            padding: 0 0 0 6px;
+            background: var(--bg);
             border-radius: 4px;
             .att-filename {
               white-space: nowrap;
@@ -788,13 +724,9 @@ function close() {
   margin-top: 10px;
 }
 
-.add-contact {
-  color: var(--regular-text-color)
-}
-
 .write-select {
   position: absolute;
-  width: 300px;
+  width: min(300px, calc(100% - 68px));
   left: 60px;
   z-index: 0;
   opacity: 0;

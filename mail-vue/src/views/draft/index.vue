@@ -2,9 +2,6 @@
   <emailScroll ref="scroll"
                :allow-star="false"
                :getEmailList="getEmailList"
-               :emailDelete="emailDelete"
-               :star-add="starAdd"
-               :star-cancel="starCancel"
                @jump="jumpContent"
                actionLeft="6px"
                :show-account-icon="false"
@@ -24,9 +21,9 @@
 
 <script setup>
 import emailScroll from "@/components/email-scroll/index.vue"
-import {emailDelete} from "@/request/email.js";
-import {starAdd, starCancel} from "@/request/star.js";
-import {defineOptions, ref, watch, toRaw} from "vue";
+import {ref, watch} from "vue";
+import {useI18n} from "vue-i18n";
+import {deleteDrafts, loadDraft} from "@/utils/compose.js";
 import {useUiStore} from "@/store/ui.js";
 import {userDraftStore} from "@/store/draft.js";
 import db from "@/db/db.js"
@@ -37,55 +34,37 @@ defineOptions({
 
 const draftStore = userDraftStore();
 const uiStore = useUiStore();
-const scroll = ref({})
+const {t} = useI18n()
+const scroll = ref()
 
-watch(() => draftStore.setDraft, async () => {
+watch(() => draftStore.refreshList, () => scroll.value?.refreshList())
 
-  const draft = toRaw(draftStore.setDraft)
-  const draftId = draft.draftId
-  const attachments = toRaw(draftStore.setDraft.attachments)
-
-  delete draft.draftId
-  delete draft.attachments
-
-  if (!draft.content && !draft.subject && !(draft.receiveEmail.length > 0)) {
-    await db.value.draft.delete(draftId);
-    await db.value.att.delete(draftId);
-    draftStore.refreshList++
-    return;
+async function getEmailList() {
+  try {
+    const list = await db.value.draft.orderBy('createTime').reverse().toArray()
+    return {list, total: list.length}
+  } catch (error) {
+    ElMessage.error(t('draftReadError'))
+    throw error
   }
-
-  await db.value.draft.update(draftId, draft);
-  await db.value.att.update(draftId, {attachments: attachments});
-  draftStore.refreshList++
-}, {
-  deep: true
-})
-
-watch(() => draftStore.refreshList, async () => {
-  const {list} = await getEmailList();
-    scroll.value.emailList.length = 0
-    scroll.value.handleList(list);
-    scroll.value.emailList.push(...list)
-})
-
-function getEmailList() {
-  return new Promise((resolve, reject) => {
-    db.value.draft.orderBy('createTime').reverse().toArray().then(list => {
-      resolve({list})
-    })
-  })
 }
 
 async function deleteDraft(draftIds) {
-  await db.value.draft.bulkDelete(draftIds);
-  draftStore.refreshList++
+  try {
+    await deleteDrafts(db.value, draftIds)
+    draftStore.refreshList++
+  } catch {
+    ElMessage.error(t('draftDeleteError'))
+  }
 }
 
 async function jumpContent(email) {
-  const att = await db.value.att.get(email.draftId)
-  email.attachments = att.attachments
-  uiStore.writerRef.openDraft(email);
+  try {
+    const draft = await loadDraft(db.value, email.draftId)
+    uiStore.writerRef.openDraft(draft)
+  } catch {
+    ElMessage.error(t('draftReadError'))
+  }
 }
 
 </script>

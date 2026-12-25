@@ -32,7 +32,9 @@
           </div>
         </div>
         <div class="tab" @click="toggleAside">
-          <Icon icon="solar:hamburger-menu-linear" width="24" height="24" />
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
           <span>{{ $t('more') }}</span>
         </div>
         <div class="tab" :class="{active: tabActive('setting')}" @click="goTab('setting')">
@@ -162,9 +164,6 @@ onBeforeUnmount(() => {
 /* ---------- 移动端底部 Tab ---------- */
 .tabbar {
   display: none;
-  @media (max-width: 767px) {
-    display: flex;
-  }
   align-items: stretch;
   background: var(--tabbar-bg);
   -webkit-backdrop-filter: blur(20px);
@@ -173,6 +172,9 @@ onBeforeUnmount(() => {
   padding-bottom: env(safe-area-inset-bottom);
   z-index: 50;
   min-height: 58px;
+  @media (max-width: 767px) {
+    display: flex;
+  }
   .tab {
     flex: 1;
     display: flex;
@@ -180,13 +182,13 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: center;
     gap: 2px;
-    color: var(--text-3);
-    font-size: 10px;
+    color: var(--text-2);
+    font-size: 11px;
     font-weight: 500;
     padding: 6px 0 8px;
     cursor: pointer;
     min-height: 48px;
-    &.active { color: var(--accent); }
+    &.active { color: var(--accent-ink); }
     &:active { opacity: .6; }
   }
   .compose-tab {

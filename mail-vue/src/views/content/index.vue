@@ -2,7 +2,7 @@
   <div class="box">
     <div class="header-actions">
       <Icon class="icon" icon="material-symbols-light:arrow-back-ios-new" width="20" height="20" @click="handleBack"/>
-      <Icon v-perm="'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
+      <Icon v-perm="emailStore.contentData.delType === 'physics' ? 'all-email:delete' : 'email:delete'" class="icon" icon="uiw:delete" width="16" height="16" @click="handleDelete"/>
       <span class="star" v-if="emailStore.contentData.showStar">
         <Icon class="icon" @click="changeStar" v-if="email.isStar" icon="fluent-color:star-16" width="20" height="20"/>
         <Icon class="icon" @click="changeStar" v-else icon="solar:star-line-duotone" width="18" height="18"/>
@@ -14,7 +14,7 @@
     <el-scrollbar class="scrollbar">
       <div class="container">
         <div class="email-title">
-          {{ email.subject }}
+          {{ email.subject || t('noSubject') }}
         </div>
         <div class="content">
           <div class="email-info">
@@ -120,46 +120,18 @@ async function tryMarkRead() {
   const current = email.value
   if (!current?.emailId || current.unread !== EmailUnreadEnum.UNREAD) return
 
-  // 等详情数据就绪后，再让服务端实际写入已读状态。
-  const full = emailStore.detailMap[current.emailId]
-  const detailReady = !!full || !!(current.content || current.text)
-  if (!detailReady) return
-
   readRequesting = true
   const emailId = current.emailId
   try {
-    if (emailStore.contentData.delType === 'physics') {
-      await allEmailRead([emailId])
-    } else {
-      await emailRead([emailId])
-    }
-
-    // 只有服务端成功后才更新页面与各个列表，避免前端假已读。
-    if (emailStore.contentData.email?.emailId === emailId) {
-      emailStore.contentData.email.unread = EmailUnreadEnum.READ
-    }
-    if (emailStore.detailMap[emailId]) {
-      emailStore.detailMap[emailId].unread = EmailUnreadEnum.READ
-    }
-    emailStore.markListRead(emailId)
+    const markRead = emailStore.contentData.delType === 'physics' ? allEmailRead : emailRead
+    const {updatedEmailIds} = await markRead([emailId])
+    emailStore.markListRead(updatedEmailIds)
   } catch (e) {
     console.error(e)
-    ElMessage({ message: e?.message || '标记已读失败', type: 'error', plain: true })
   } finally {
     readRequesting = false
   }
 }
-
-watch(
-  () => [
-    email.value?.emailId,
-    email.value?.content,
-    email.value?.text,
-    emailStore.detailMap[email.value?.emailId]
-  ],
-  () => tryMarkRead(),
-  { flush: 'post' }
-)
 
 onMounted(() => {
   tryMarkRead()
@@ -217,29 +189,20 @@ function formateReceive(recipient) {
   return recipient.map(item => item.address).join(', ')
 }
 
-function changeStar() {
-  if (email.value.isStar) {
-    email.value.isStar = 0;
-    starCancel(email.value.emailId).then(() => {
-      email.value.isStar = 0;
-      emailStore.cancelStarEmailId = email.value.emailId
-      setTimeout(() => emailStore.cancelStarEmailId = 0)
-      emailStore.starScroll?.deleteEmail([email.value.emailId])
-    }).catch((e) => {
-      console.error(e)
-      email.value.isStar = 1;
-    })
-  } else {
-    email.value.isStar = 1;
-    starAdd(email.value.emailId).then(() => {
-      email.value.isStar = 1;
-      emailStore.addStarEmailId = email.value.emailId
-      setTimeout(() => emailStore.addStarEmailId = 0)
-      emailStore.starScroll?.addItem(email.value)
-    }).catch((e) => {
-      console.error(e)
-      email.value.isStar = 0;
-    })
+let changingStar = false
+async function changeStar() {
+  if (changingStar) return
+  changingStar = true
+  const current = email.value
+  const starred = !current.isStar
+  try {
+    await (starred ? starAdd : starCancel)(current.emailId)
+    current.isStar = Number(starred)
+    emailStore.syncStar(current.emailId, starred)
+  } catch (error) {
+    console.error(error)
+  } finally {
+    changingStar = false
   }
 }
 
@@ -247,35 +210,20 @@ const handleBack = () => {
   router.back()
 }
 
-const handleDelete = () => {
-  ElMessageBox.confirm(t('delEmailConfirm'), {
-    confirmButtonText: t('confirm'),
-    cancelButtonText: t('cancel'),
-    type: 'warning'
-  }).then(() => {
-    if (emailStore.contentData.delType === 'logic') {
-      emailDelete(email.value.emailId).then(() => {
-        ElMessage({
-          message: t('delSuccessMsg'),
-          type: 'success',
-          plain: true,
-        })
-        emailStore.deleteIds = [email.value.emailId]
-      })
-    } else  {
-
-      allEmailDelete(email.value.emailId).then(() => {
-        ElMessage({
-          message: t('delSuccessMsg'),
-          type: 'success',
-          plain: true,
-        })
-        emailStore.deleteIds = [email.value.emailId]
-      })
-    }
-
-    router.back()
-  })
+const handleDelete = async () => {
+  const current = email.value
+  const remove = emailStore.contentData.delType === 'logic' ? emailDelete : allEmailDelete
+  try {
+    await ElMessageBox.confirm(t('delEmailConfirm'), {
+      confirmButtonText: t('confirm'), cancelButtonText: t('cancel'), type: 'warning'
+    })
+    await remove(current.emailId)
+    emailStore.deleteIds = [current.emailId]
+    ElMessage.success(t('delSuccessMsg'))
+    if (email.value === current && router.currentRoute.value.name === 'content') router.back()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') console.error(error)
+  }
 }
 </script>
 <style scoped lang="scss">

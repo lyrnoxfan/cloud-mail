@@ -1,13 +1,16 @@
 import { defineStore } from 'pinia'
+import { unref } from 'vue'
 import { EmailUnreadEnum } from '@/enums/email-enum.js'
+
+function callScroll(scroll, method, ...args) {
+    unref(scroll)?.[method]?.(...args)
+}
 
 export const useEmailStore = defineStore('email', {
     state: () => ({
         deleteIds: 0,
         starScroll: null,
         emailScroll: null,
-        cancelStarEmailId: 0,
-        addStarEmailId: 0,
         contentData: {
             email: null,
             delType: null,
@@ -17,64 +20,26 @@ export const useEmailStore = defineStore('email', {
         },
         sendScroll: null,
         allEmailScroll: null,
-        detailMap: {},
     }),
     persist: {
         pick: ['contentData'],
     },
     actions: {
-        fetchList(request) {
-            return request(0).then(data => {
-                request(1).then(fullData => {
-                    const list = Array.isArray(fullData) ? fullData : fullData?.list
-                    this.applyFullList(list)
-                }).catch(e => {
-                    console.error(e)
-                })
-                return data
-            })
-        },
-        applyFullList(list) {
-            if (!list?.length) return
-            const currentId = this.contentData.email?.emailId
-            for (const item of list) {
-                if (!item?.emailId) continue
-                if (!item.attList) item.attList = []
-                // 完整列表可能早于「标已读」返回，避免把本地已读状态盖回未读
-                const prev = this.detailMap[item.emailId]
-                const keepRead = prev?.unread === EmailUnreadEnum.READ
-                    || (currentId === item.emailId && this.contentData.email?.unread === EmailUnreadEnum.READ)
-                if (keepRead) {
-                    item.unread = EmailUnreadEnum.READ
-                }
-                this.detailMap[item.emailId] = item
-                if (currentId && item.emailId === currentId) {
-                    this.contentData.email = item
-                }
+        markListRead(ids) {
+            if (!ids?.length) return
+            const current = this.contentData.email
+            if (current && ids.includes(current.emailId)) current.unread = EmailUnreadEnum.READ
+            for (const scroll of [this.emailScroll, this.starScroll, this.allEmailScroll]) {
+                callScroll(scroll, 'localRead', ids)
             }
         },
-        toContentEmail(email) {
-            const id = email?.emailId
-            if (id && this.detailMap[id]) {
-                return this.detailMap[id]
+        syncStar(emailId, starred) {
+            for (const scroll of [this.emailScroll, this.sendScroll]) {
+                const row = unref(scroll)?.emailList?.find(item => item.emailId === emailId)
+                if (row) row.isStar = Number(starred)
             }
-            return {
-                ...email,
-                emailId: id || 0,
-                content: '',
-                text: '',
-                attList: [],
-                recipient: email?.recipient || '[]',
-            }
-        },
-        markListRead(emailId) {
-            const scrolls = [this.emailScroll, this.starScroll, this.sendScroll, this.allEmailScroll]
-            for (const scroll of scrolls) {
-                const list = scroll?.emailList
-                if (!list?.length) continue
-                const item = list.find(e => e.emailId === emailId)
-                if (item) item.unread = EmailUnreadEnum.READ
-            }
+            if (starred) callScroll(this.starScroll, 'refreshList')
+            else callScroll(this.starScroll, 'deleteEmail', [emailId])
         },
     },
 })

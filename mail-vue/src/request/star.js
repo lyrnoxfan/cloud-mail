@@ -8,6 +8,6 @@ export function starCancel(emailId) {
     return http.delete('/star/cancel', {params: {emailId}})
 }
 
-export function starList(emailId,size,full) {
-    return http.get('/star/list', {params: {emailId,size,full}})
+export function starList(params, signal) {
+    return http.get('/star/list', {params, signal, timeout: 30000})
 }

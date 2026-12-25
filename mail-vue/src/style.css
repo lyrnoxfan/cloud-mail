@@ -27,7 +27,8 @@ html, body {
     --card: #fffdf9;               /* 卡片：暖白 */
     --card-2: #fffdf9;
     --text-1: #26262e;             /* 墨色 */
-    --text-2: #8f887a;
+    --text-2: #736c60;
+    --accent-ink: #a43e69;
     --text-3: #b6ad9c;
     --accent: #cf6390;             /* 深粉 */
     --accent-soft: rgba(207, 99, 144, .1);
@@ -79,8 +80,8 @@ html, body {
     --el-bg-color-page: #faf8f3;
     --el-text-color-primary: #26262e;
     --el-text-color-regular: #4a4a52;
-    --el-text-color-secondary: #8f887a;
-    --el-text-color-placeholder: #b6ad9c;
+    --el-text-color-secondary: var(--text-2);
+    --el-text-color-placeholder: var(--text-2);
     --el-border-color: #e7ddcc;
     --el-border-color-light: #efe6d4;
     --el-border-color-lighter: #f4ecdc;
@@ -95,7 +96,8 @@ html.dark {
     --card: #1e1e26;
     --card-2: #23232c;
     --text-1: #ece7da;
-    --text-2: #8a8577;
+    --text-2: #b6b0a3;
+    --accent-ink: #ffaac9;
     --text-3: #5c584e;
     --accent: #e78fae;
     --accent-soft: rgba(231, 143, 174, .14);
@@ -115,8 +117,8 @@ html.dark {
     --el-bg-color-page: #16161d;
     --el-text-color-primary: #ece7da;
     --el-text-color-regular: #b9b4a6;
-    --el-text-color-secondary: #8a8577;
-    --el-text-color-placeholder: #5c584e;
+    --el-text-color-secondary: var(--text-2);
+    --el-text-color-placeholder: var(--text-2);
     --el-border-color: rgba(84, 84, 88, .6);
     --el-fill-color-blank: #1C1C1E;
     --el-fill-color-light: rgba(120, 120, 128, .16);
